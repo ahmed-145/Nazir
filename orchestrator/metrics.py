@@ -20,7 +20,7 @@ PROJECT_ROOT = Path(os.environ.get(
     Path(__file__).parent.parent
 )).resolve()
 
-DB_PATH = PROJECT_ROOT / "memory" / "metrics.db"
+DB_PATH = Path(os.environ.get("NAZIR_METRICS_DB", PROJECT_ROOT / "memory" / "metrics.db"))
 
 # ── Published token pricing (per 1M tokens, USD) ──────────────────────────────
 # Update these if Anthropic changes pricing.

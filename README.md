@@ -164,8 +164,9 @@ python3 dashboard/app.py
 ### Test
 
 ```bash
-python3 test_all_phases.py
-# Expected: 166/166 passing
+python test_all_phases.py              # offline, temporary test state
+python test_all_phases.py diagnostics  # local tools and AppArmor
+python test_all_phases.py live         # authenticated Gemini call
 ```
 
 ---
