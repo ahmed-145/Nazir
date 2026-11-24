@@ -113,7 +113,15 @@ set +a
 gemini -p 'Reply OK'
 export NAZIR_PROJECT_ROOT="$PWD"
 claude mcp add nazir-tools -- "$PWD/.venv/bin/python" "$PWD/mcp_server/server.py"
-claude mcp add desktop-commander -- node "$(npm root -g)/@wonderwhy-er/desktop-commander/dist/index.js"
+# Install the confined DCM launcher. Generate the profile as your own user.
+profile=$(mktemp)
+python security/render_dcm_profile.py > "$profile" &&
+  sudo install -m 644 "$profile" /etc/apparmor.d/nazir-desktop-cmd &&
+  sudo apparmor_parser -r /etc/apparmor.d/nazir-desktop-cmd &&
+  sudo install -m 755 security/dcm-node /usr/local/bin/dcm-node
+rm -f "$profile"
+# If upgrading an existing plain-node registration, run: claude mcp remove desktop-commander
+claude mcp add desktop-commander -- /usr/local/bin/dcm-node "$(npm root -g)/@wonderwhy-er/desktop-commander/dist/index.js"
 claude mcp list
 ```
 

@@ -1,35 +1,15 @@
 #include <tunables/global>
 
-# AppArmor profile for Nazir's Desktop Commander MCP server only.
-# Attaches to /usr/local/bin/dcm-node — a thin wrapper that execs the real
-# node binary. This scopes the sandbox to DCM exclusively, leaving regular
-# node/npm/Gemini CLI untouched.
-#
-# Security model:
-#   - Hard deny: .ssh, .gnupg, .env, writes outside project scope
-#   - Software layer (validate_path.py + blocklist.py) enforces PROJECT_ROOT
-#   - AppArmor adds OS-level hard denies on top as defense-in-depth
-#
-# Install:
-#   sudo cp security/apparmor/nazir-desktop-cmd /etc/apparmor.d/
-#   sudo apparmor_parser -r /etc/apparmor.d/nazir-desktop-cmd
-#
-# DCM must be launched via /usr/local/bin/dcm-node (not plain `node`).
-# See security/dcm-node for the wrapper script.
+# Run security/render_dcm_profile.py to insert site-specific paths before loading.
+# NAZIR_PATH_VARIABLES
 
-profile nazir-desktop-cmd /usr/local/bin/dcm-node flags=(attach_disconnected,mediate_deleted) {
-
+profile nazir-desktop-cmd flags=(attach_disconnected,mediate_deleted) {
   #include <abstractions/base>
   #include <abstractions/nameservice>
 
-  # Wrapper script itself
-  /usr/local/bin/dcm-node                    r,
-
-  # Real node binary — mrix required for V8 snapshot remapping
-  /home/ahmeed/.local/bin/node               mrix,
-  /home/ahmeed/.local/lib/node_modules/**    r,
-  /home/ahmeed/.local/lib/node_modules/**    ix,
-  /home/ahmeed/.local/bin/                   r,
+  "@{NAZIR_NODE}"                              mrix,
+  "@{NAZIR_DCM}/**"                            r,
+  "@{NAZIR_DCM}/**.node"                       mr,
 
   # Shared libraries
   /lib/x86_64-linux-gnu/**                   mr,
@@ -60,17 +40,17 @@ profile nazir-desktop-cmd /usr/local/bin/dcm-node flags=(attach_disconnected,med
   /sys/devices/system/cpu/**                  r,
 
   # DCM config dir
-  /home/ahmeed/.claude-server-commander/      rw,
-  /home/ahmeed/.claude-server-commander/**    rw,
+  "@{NAZIR_HOME}/.claude-server-commander/"      rw,
+  "@{NAZIR_HOME}/.claude-server-commander/**"    rw,
 
   # npm / node caches (read-only — DCM doesn't install packages)
-  /home/ahmeed/.npm/**                        r,
-  /home/ahmeed/.cache/                        r,
-  /home/ahmeed/.cache/**                      r,
+  "@{NAZIR_HOME}/.npm/**"                        r,
+  "@{NAZIR_HOME}/.cache/"                        r,
+  "@{NAZIR_HOME}/.cache/**"                      r,
 
   # Project root: read + write
-  /home/ahmeed/Documents/NEEDS/Personaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Nazir/   r,
-  /home/ahmeed/Documents/NEEDS/Personaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Nazir/** rw,
+  "@{NAZIR_ROOT}/"   r,
+  "@{NAZIR_ROOT}/**" rw,
 
   # Temp files
   /tmp/                                       r,
@@ -81,12 +61,12 @@ profile nazir-desktop-cmd /usr/local/bin/dcm-node flags=(attach_disconnected,med
   deny /usr/**                                w,
   deny /root/**                               rw,
   deny /proc/1/environ                        r,
-  deny /home/ahmeed/.ssh/**                   rw,
-  deny /home/ahmeed/.gnupg/**                 rw,
-  deny /home/ahmeed/.bashrc                   w,
-  deny /home/ahmeed/.profile                  w,
-  deny /home/ahmeed/.local/bin/**             w,
-  deny /home/ahmeed/Documents/NEEDS/Personaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Nazir/.env   rw,
-  deny /home/ahmeed/Documents/NEEDS/Personaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Nazir/.git/** w,
+  deny "@{NAZIR_HOME}/.ssh/**"                   rw,
+  deny "@{NAZIR_HOME}/.gnupg/**"                 rw,
+  deny "@{NAZIR_HOME}/.bashrc"                   w,
+  deny "@{NAZIR_HOME}/.profile"                  w,
+  deny "@{NAZIR_HOME}/.local/bin/**"             w,
+  deny "@{NAZIR_ROOT}/.env"   rw,
+  deny "@{NAZIR_ROOT}/.git/**" w,
 
 }
