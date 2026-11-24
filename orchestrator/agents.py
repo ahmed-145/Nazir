@@ -19,6 +19,8 @@ import json
 import os
 import re
 import subprocess
+import shutil
+import tempfile
 import sys
 import time
 from dataclasses import dataclass, field
@@ -110,22 +112,27 @@ def _run_claude(prompt: str, timeout: int = 120) -> str:
     return out
 
 
-def _git_diff_staged() -> str:
-    """Return the current staged diff (empty string if nothing staged)."""
-    r = subprocess.run(
-        ["git", "diff", "--cached"],
-        capture_output=True, text=True, cwd=str(PROJECT_ROOT)
+def _git_diff_staged(env=None) -> str:
+    return subprocess.check_output(
+        ["git", "diff", "--cached", "--binary", "--full-index", "--no-ext-diff", "--no-textconv"],
+        cwd=PROJECT_ROOT, env=env, text=True, errors="replace",
     )
-    return r.stdout
 
 
 def _git_diff_head() -> str:
-    """Return diff of working tree against HEAD."""
-    r = subprocess.run(
-        ["git", "diff", "HEAD"],
-        capture_output=True, text=True, cwd=str(PROJECT_ROOT)
-    )
-    return r.stdout
+    """Preview exactly what git add -A would stage, including new files."""
+    index = subprocess.check_output(
+        ["git", "rev-parse", "--git-path", "index"], cwd=PROJECT_ROOT, text=True,
+    ).rstrip("\n")
+    with tempfile.TemporaryDirectory() as scratch:
+        preview = Path(scratch) / "index"
+        source = PROJECT_ROOT / index
+        if source.exists():
+            shutil.copyfile(source, preview)
+        env = {**os.environ, "GIT_INDEX_FILE": str(preview)}
+        subprocess.run(["git", "add", "-A"], cwd=PROJECT_ROOT, env=env,
+                       check=True, capture_output=True)
+        return _git_diff_staged(env)
 
 
 # ── Agent roles ───────────────────────────────────────────────────────────────
@@ -289,18 +296,21 @@ class ReviewerAgent:
         context = context or {}
         t0 = time.time()
 
-        diff = context.get("diff") or _git_diff_head()
-        if not diff.strip():
-            # Nothing changed — auto-approve (coder may have been a no-op)
-            data = {"decision": "APPROVED", "feedback": "No diff — nothing to review.", "issues": []}
-            return AgentResult("reviewer", True, "APPROVED (no diff)", data, 0, "", time.time() - t0)
+        try:
+            diff = context["diff"] if "diff" in context else _git_diff_head()
+        except (OSError, subprocess.CalledProcessError) as exc:
+            return AgentResult("reviewer", False, "", error=f"Cannot collect diff: {exc}")
 
-        prompt = (
-            f"{self.SYSTEM}\n\n"
-            f"Task implemented: {task}\n\n"
-            f"Git diff (truncated to 4000 chars):\n"
-            f"{diff[:4000]}"
-        )
+        reason = ""
+        if not diff.strip():
+            reason = "No changes to review"
+        elif len(diff.encode()) > 100_000:
+            reason = "Diff exceeds the review prompt limit. Split the change for review."
+        if reason:
+            data = {"decision": "REVISION_NEEDED", "feedback": reason, "issues": [reason]}
+            return AgentResult("reviewer", False, "", data, error=reason)
+
+        prompt = f"{self.SYSTEM}\n\nTask implemented: {task}\n\nGit diff:\n{diff}"
 
         try:
             raw = _run_claude(prompt, timeout=90)
@@ -394,7 +404,13 @@ class SubagentOrchestrator:
 
         # ── 3. Review ─────────────────────────────────────────────────────────
         reviewer = self.reviewer_cls()
-        result.review = reviewer.run(task, context={"diff": _git_diff_head()})
+        try:
+            reviewed_diff = _git_diff_head()
+        except (OSError, subprocess.CalledProcessError) as exc:
+            result.failure_reason = f"Cannot collect review diff: {exc}"
+            result.total_duration_s = time.time() - t0
+            return result
+        result.review = reviewer.run(task, context={"diff": reviewed_diff})
 
         if not result.review.success:
             result.failure_reason = (
@@ -410,6 +426,10 @@ class SubagentOrchestrator:
                     ["git", "add", "-A"],
                     cwd=str(PROJECT_ROOT), check=True, capture_output=True
                 )
+                if _git_diff_staged() != reviewed_diff:
+                    result.failure_reason = "Staged changes differ from the reviewed diff"
+                    result.total_duration_s = time.time() - t0
+                    return result
                 commit_msg = f"agent: {task[:72]}"
                 subprocess.run(
                     ["git", "commit", "-m", commit_msg],
@@ -422,7 +442,7 @@ class SubagentOrchestrator:
                 result.commit_hash = r.stdout.strip()
                 result.committed = True
             except subprocess.CalledProcessError as e:
-                result.failure_reason = f"git commit failed: {e.stderr.decode()[:200]}"
+                result.failure_reason = f"git commit failed: {(e.stderr or b'').decode(errors='replace')[:200]}"
                 result.total_duration_s = time.time() - t0
                 return result
         else:
