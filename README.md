@@ -109,42 +109,47 @@ plan → [code → test]* → review → commit
 
 ## Quick Start
 
-### Prerequisites
+### Install and verify
+
+From the checkout, with Python 3.10+ and Node.js 20+ available:
 
 ```bash
-node --version    # v20+
-python3 --version # 3.10+
-gemini --version  # 0.41.2+  →  npm install -g @google/gemini-cli
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.lock
+python -c 'from mcp_server.server import mcp'
+
+npm install -g @anthropic-ai/claude-code @google/gemini-cli @wonderwhy-er/desktop-commander
+claude --version
+gemini --version
+claude auth login
+claude auth status
+
+cp -n .env.example .env
+# Set GEMINI_API_KEY in .env before continuing.
+set -a
+source .env
+set +a
+# Live auth check. This sends a small prompt to Gemini.
+gemini -p 'Reply OK'
+export NAZIR_PROJECT_ROOT="$PWD"
+claude mcp add nazir-tools -- "$PWD/.venv/bin/python" "$PWD/mcp_server/server.py"
+claude mcp add desktop-commander -- node "$(npm root -g)/@wonderwhy-er/desktop-commander/dist/index.js"
+claude mcp list
 ```
 
-### Install
+### Install and run the optional user services
+
+Run from the checkout. The units locate the project through a stable link. Keep authentication available to your user account and the Gemini key in the checkout’s `.env`.
 
 ```bash
-git clone https://github.com/ahmed-145/Nazir
-cd Nazir
-pip install mcp gitpython python-dotenv tenacity watchdog textual rich aiosqlite
-
-cp .env.example .env
-# Add your GEMINI_API_KEY to .env
-```
-
-### Configure
-
-```bash
-export GEMINI_API_KEY="your-key-here"
-export NAZIR_PROJECT_ROOT="$(pwd)"
-
-# Register MCP servers with Claude Code
-claude mcp add desktop-commander -- node \
-  ~/.local/lib/node_modules/@wonderwhy-er/desktop-commander/dist/index.js
-claude mcp add nazir-tools -- python3 $NAZIR_PROJECT_ROOT/mcp_server/server.py
-```
-
-### Run
-
-```bash
-# Start services
-systemctl --user start claude-agent.service heartbeat.service
+mkdir -p ~/.local/share ~/.config/systemd/user
+ln -sT "$PWD" ~/.local/share/nazir
+install -m 644 systemd/*.service ~/.config/systemd/user/
+systemctl --user import-environment PATH
+systemctl --user daemon-reload
+systemctl --user enable --now claude-agent.service heartbeat.service
+systemctl --user status claude-agent.service heartbeat.service
 
 # Send a task
 echo "Your task here" > memory/current_task.md

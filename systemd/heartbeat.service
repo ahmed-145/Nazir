@@ -4,11 +4,11 @@ After=claude-agent.service
 
 [Service]
 Type=simple
-WorkingDirectory=%h/Documents/NEEDS/Personaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Nazir
-ExecStart=/usr/bin/python3 %h/Documents/NEEDS/Personaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Nazir/heartbeat/daemon.py
+WorkingDirectory=%h/.local/share/nazir
+ExecStart=%h/.local/share/nazir/.venv/bin/python %h/.local/share/nazir/heartbeat/daemon.py
 Restart=always
 RestartSec=5
-EnvironmentFile=%h/Documents/NEEDS/Personaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Nazir/.env
+EnvironmentFile=%h/.local/share/nazir/.env
 StandardOutput=journal
 StandardError=journal
 

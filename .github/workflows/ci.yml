@@ -24,7 +24,7 @@ jobs:
           node-version: "20"
 
       - name: Install Python dependencies
-        run: pip install mcp gitpython python-dotenv tenacity watchdog textual rich aiosqlite
+        run: pip install -r requirements.lock
 
       - name: Install Gemini CLI
         run: npm install -g @google/gemini-cli

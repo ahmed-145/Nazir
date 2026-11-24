@@ -2,7 +2,7 @@
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && source "$NVM_DIR/nvm.sh"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 ENV_FILE="$PROJECT_ROOT/.env"
 
@@ -13,6 +13,7 @@ if [ -f "$ENV_FILE" ]; then
 fi
 
 export NAZIR_PROJECT_ROOT="$PROJECT_ROOT"
+export PATH="$PROJECT_ROOT/.venv/bin:$PATH"
 cd "$PROJECT_ROOT"
 mkdir -p logs
 

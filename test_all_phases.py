@@ -175,8 +175,7 @@ else:
 # ═══════════════════════════════════════════════════════════════════════════════
 header("Phase 1 — DesktopCommanderMCP + AppArmor")
 
-DCM_BINARY = "/home/ahmeed/.local/lib/node_modules/@wonderwhy-er/desktop-commander/dist/index.js"
-DCM_NODE = "/home/ahmeed/.local/bin/node"
+DCM_BINARY = str(Path(run(["npm", "root", "-g"]).stdout.strip()) / "@wonderwhy-er/desktop-commander/dist/index.js")
 
 # DCM binary exists
 if Path(DCM_BINARY).exists():
@@ -190,7 +189,7 @@ try:
         "echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\","
         "\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},"
         "\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}' "
-        f"| timeout 5 node {DCM_BINARY} 2>/dev/null",
+        f'| timeout 5 node "{DCM_BINARY}" 2>/dev/null',
         shell=True, capture_output=True, text=True, timeout=10
     )
     resp = json.loads(r.stdout)

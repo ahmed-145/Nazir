@@ -1,0 +1,4 @@
+mcp>=1.30.0,<2
+textual
+notify-py
+pytest
