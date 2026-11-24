@@ -9,7 +9,7 @@ Tools exposed to Claude Code and Gemini CLI:
   Code:    run_python, run_tests, lint_file
   Memory:  wrapup, catchup, update_claude_md   ← Phase 5
 
-All file/path operations are validated against NAZIR_PROJECT_ROOT.
+File tools validate requested paths. Subprocess isolation depends on the tool.
 All shell commands are checked against the blocklist.
 """
 import sys
@@ -149,7 +149,7 @@ def find(pattern: str, path: str = ".") -> str:
 
 @mcp.tool()
 def run_script(script_path: str, args: list[str] = None) -> str:
-    """Run a Python script inside PROJECT_ROOT. Returns stdout+stderr."""
+    """Run system Python in Bubblewrap with a read-only checkout and private /tmp."""
     return run_python(script_path, args)
 
 

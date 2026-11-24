@@ -1,3 +1,4 @@
+from pathlib import Path
 import sys
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent.parent.parent))
 
@@ -8,12 +9,23 @@ from mcp_server.config import PROJECT_ROOT, TEST_COMMAND, MAX_OUTPUT_BYTES
 
 
 def run_python(script_path: str, args: list[str] = None) -> str:
-    """Run a Python script inside PROJECT_ROOT."""
+    """Run system Python with a read-only project and private namespaces."""
     resolved = validate_path(script_path)
-    cmd = [sys.executable, str(resolved)] + (args or [])
+    sandbox = shutil.which("bwrap", path="/usr/bin:/bin")
+    if sandbox is None:
+        raise RuntimeError("run_script requires Bubblewrap (bwrap)")
+    cmd = [sandbox, "--unshare-all", "--die-with-parent", "--new-session",
+           "--cap-drop", "ALL", "--ro-bind", "/usr", "/usr"]
+    for directory in ("/lib", "/lib64", "/bin"):
+        if Path(directory).exists():
+            cmd.extend(["--ro-bind", directory, directory])
+    cmd.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
+                "--ro-bind", str(PROJECT_ROOT), "/project", "--chdir", "/project",
+                "--", "/usr/bin/python3", "-E", "-B",
+                str(Path("/project") / resolved.relative_to(PROJECT_ROOT)), *(args or [])])
     result = subprocess.run(
-        cmd, capture_output=True, text=True,
-        cwd=str(PROJECT_ROOT), timeout=60,
+        cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        env={"PATH": "/usr/bin:/bin", "HOME": "/tmp"}, timeout=60,
     )
     output = result.stdout + result.stderr
     if len(output) > MAX_OUTPUT_BYTES:

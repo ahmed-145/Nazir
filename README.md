@@ -34,7 +34,7 @@ Gemini CLI --yolo ── HANDS
         ↓
 nazir-tools MCP + DesktopCommanderMCP ── BODY
   Shell, git, search, file ops
-  All path-validated against PROJECT_ROOT
+  File tools validate requested paths against PROJECT_ROOT
         ↓
 Your filesystem
 ```
@@ -237,10 +237,10 @@ Three problems that motivated this:
 
 ## Security
 
-Nine overlapping controls — none sufficient alone:
+The Python MCP `run_script` tool requires Bubblewrap (`sudo apt install bubblewrap` on Ubuntu) and permission to create Linux namespaces. It runs system Python with the checkout mounted read-only at `/project`, a private `/tmp`, and no host network. Scripts can read files in the checkout, including local configuration. The MCP pytest tool, pipeline test commands, and model CLIs execute with the permissions of their launching user. Run those on trusted code.
 
 1. `validate_path.py` — PROJECT_ROOT enforcement, symlink-safe resolve
-2. The shell MCP tool permits literal `echo` and argument-free `pwd` or `ls`., disk wipes
+2. The shell MCP tool permits literal `echo` and argument-free `pwd` or `ls`.
 3. AppArmor named profile — OS-level for Node process (not `/usr/bin/node`)
 4. Gemini CLI policy TOML — allowlist safe commands, block `curl`/`wget`/`sudo`
 5. `GEMINI_TELEMETRY_ENABLED=false` disables optional telemetry. Gemini still sends prompts and selected context to Google for inference.
