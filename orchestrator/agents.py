@@ -93,7 +93,7 @@ def _extract_json(text: str) -> dict:
 def _run_claude(prompt: str, timeout: int = 120) -> str:
     """
     Call claude -p headlessly. Returns stdout text.
-    Raises AgentError on non-zero exit with no output.
+    Raises AgentError on CLI or authentication failure.
     """
     result = subprocess.run(
         ["claude", "--dangerously-skip-permissions", "-p", prompt],
@@ -101,10 +101,12 @@ def _run_claude(prompt: str, timeout: int = 120) -> str:
         cwd=str(PROJECT_ROOT), stdin=subprocess.DEVNULL,
     )
     out = result.stdout.strip()
-    if result.returncode != 0 and not out:
+    if result.returncode != 0:
         raise AgentError(
             f"claude -p exited {result.returncode}: {result.stderr[:300]}"
         )
+    if re.search(r"(?im)^\s*(?:error:\s*)?(?:not logged in|invalid api key|authentication (?:error|failed)|please run /login|failed to authenticate|API Error: 401)", out + "\n" + result.stderr):
+        raise AgentError("Claude authentication failed")
     return out
 
 
@@ -177,20 +179,24 @@ class PlannerAgent:
         prompt = f"{self.SYSTEM}\n\nTask: {task}"
         try:
             raw = _run_claude(prompt, timeout=90)
-        except AgentError as e:
+        except (AgentError, OSError, subprocess.TimeoutExpired) as e:
             return AgentResult("planner", False, "", {}, 0, str(e),
                                time.time() - t0)
 
-        data = _extract_json(raw)
-        success = bool(data.get("steps"))
-        if not success:
-            # Tolerate: wrap raw text as a single step
-            data = {
-                "steps": [raw[:500]] if raw else ["(planner returned no steps)"],
-                "acceptance_criteria": [],
-                "files_to_modify": [],
-                "estimated_complexity": "unknown",
-            }
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            data = None
+        valid = (
+            isinstance(data, dict)
+            and bool(data.get("steps"))
+            and all(isinstance(data.get(key), list)
+                    and all(isinstance(item, str) and item.strip() for item in data[key])
+                    for key in ("steps", "acceptance_criteria", "files_to_modify"))
+            and data.get("estimated_complexity") in ("low", "medium", "high")
+        )
+        if not valid:
+            return AgentResult("planner", False, raw, error="Invalid planner JSON or schema")
         return AgentResult(
             "planner", True, raw, data,
             len(raw) // 4, "", time.time() - t0
@@ -326,18 +332,11 @@ class ReviewerAgent:
 
         try:
             raw = _run_claude(prompt, timeout=90)
-        except AgentError as e:
+        except (AgentError, OSError, subprocess.TimeoutExpired) as e:
             return AgentResult("reviewer", False, "", {}, 0, str(e), time.time() - t0)
 
         data = _extract_json(raw)
-        if not data.get("decision"):
-            # Fallback: if "APPROVED" appears in raw text, accept it
-            if "APPROVED" in raw.upper():
-                data = {"decision": "APPROVED", "feedback": raw[:500], "issues": []}
-            else:
-                data = {"decision": "REVISION_NEEDED", "feedback": raw[:500], "issues": []}
-
-        approved = data["decision"] == "APPROVED"
+        approved = data.get("decision") == "APPROVED"
         return AgentResult(
             "reviewer", approved, raw, data,
             len(raw) // 4, "" if approved else data.get("feedback", ""),
@@ -399,7 +398,6 @@ class SubagentOrchestrator:
         coder   = self.coder_cls()
         tester  = self._make_tester()
         test_feedback = ""
-        last_test: Optional[AgentResult] = None
 
         for i in range(max_iterations):
             code_result = coder.run(task, context={
@@ -407,23 +405,20 @@ class SubagentOrchestrator:
                 "test_feedback": test_feedback,
                 "iteration":     i,
             })
-            test_result = tester.run(task, context={"iteration": i})
+            if code_result.success:
+                test_result = tester.run(task, context={"iteration": i})
+            else:
+                test_result = AgentResult("tester", False, "", error="Skipped after coder failure")
             result.iterations.append((code_result, test_result))
-
-            if test_result.success:
-                last_test = test_result
+            if code_result.success and test_result.success:
                 break
-
-            test_feedback = test_result.data.get("feedback", test_result.error)
-            last_test = test_result
-
-            if i == max_iterations - 1:
-                result.failure_reason = (
-                    f"tests still failing after {max_iterations} iterations: "
-                    f"{test_feedback[:200]}"
-                )
-                result.total_duration_s = time.time() - t0
-                return result
+            test_feedback = (test_result.data.get("feedback", test_result.error)
+                             if code_result.success else code_result.error)
+        else:
+            stage = "tests" if result.iterations and result.iterations[-1][0].success else "coder"
+            result.failure_reason = f"{stage} failed after {len(result.iterations)} iterations: {test_feedback[:200]}"
+            result.total_duration_s = time.time() - t0
+            return result
 
         # ── 3. Review ─────────────────────────────────────────────────────────
         reviewer = self.reviewer_cls()
