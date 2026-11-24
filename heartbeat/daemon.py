@@ -115,7 +115,11 @@ def run() -> None:
         log(f"Recovery attempt {failures}/{MAX_FAILURES}...")
 
         # 1. Stash partial work
-        stashed = stash_partial_work(f"heartbeat-recovery-{failures}")
+        try:
+            stashed = stash_partial_work(f"heartbeat-recovery-{failures}")
+        except (subprocess.SubprocessError, OSError, RuntimeError) as exc:
+            log(f"Recovery deferred because stash failed: {exc}")
+            continue
         if stashed:
             log("Stashed uncommitted changes.")
 

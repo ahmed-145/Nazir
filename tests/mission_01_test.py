@@ -54,17 +54,11 @@ except Exception as e:
 
 # ── dry_run=True: returns DRY_RUN prefix, does NOT execute ───────────────────
 try:
-    import os as _os
-    _sentinel = "/tmp/nazir_dryrun_sentinel"
-    if _os.path.exists(_sentinel):
-        _os.unlink(_sentinel)
-
-    out = safe_run_command(f"touch {_sentinel}", dry_run=True)
-    assert "DRY_RUN" in out, f"missing DRY_RUN prefix: {repr(out)}"
-    assert not _os.path.exists(_sentinel), \
-        "command was actually executed — sentinel file was created!"
-    assert f"touch {_sentinel}" in out, \
-        f"command text missing from dry_run output: {repr(out)}"
+    from unittest.mock import patch
+    with patch("mcp_server.tools.shell.subprocess.run") as execute:
+        out = safe_run_command("echo preview", dry_run=True)
+        execute.assert_not_called()
+    assert out == "DRY_RUN: would execute: echo preview"
     ok("dry_run=True: returns DRY_RUN prefix, does not execute command",
        repr(out[:60]))
 except AssertionError as e:

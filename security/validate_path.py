@@ -17,7 +17,7 @@ def validate_path(requested: str) -> Path:
     except (OSError, ValueError) as e:
         raise PermissionError(f"Invalid path: {requested}") from e
 
-    if not str(resolved).startswith(str(PROJECT_ROOT)):
+    if not resolved.is_relative_to(PROJECT_ROOT):
         raise PermissionError(
             f"Path outside PROJECT_ROOT.\n"
             f"  Requested: {requested}\n"

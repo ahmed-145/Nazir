@@ -1,30 +1,25 @@
+import shlex
 import subprocess
 import sys
-import os
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent.parent.parent))
 
 from security.validate_path import validate_path
-from security.blocklist import check_command
 from mcp_server.config import PROJECT_ROOT, MAX_OUTPUT_BYTES
 
 
 def safe_run_command(cmd: str, cwd: str = None, timeout: int = 30, dry_run: bool = False) -> str:
-    """
-    Run a shell command inside PROJECT_ROOT with blocklist + path checks.
-    Returns combined stdout+stderr, truncated to MAX_OUTPUT_BYTES.
-    """
-    check_command(cmd)
+    """Run echo with literal arguments, or pwd/ls without arguments."""
+    argv = shlex.split(cmd)
+    if not argv or not (argv[0] == "echo" or argv in (["pwd"], ["ls"])):
+        raise PermissionError("Allowed commands: echo TEXT, pwd, ls")
+    resolved_cwd = validate_path(cwd or PROJECT_ROOT)
     if dry_run:
         return f"DRY_RUN: would execute: {cmd}"
 
-    resolved_cwd = str(validate_path(cwd)) if cwd else str(PROJECT_ROOT)
-
     result = subprocess.run(
-        cmd, shell=True,
-        capture_output=True, text=True,
-        cwd=resolved_cwd,
-        timeout=timeout,
-        env={**os.environ, "NAZIR_PROJECT_ROOT": str(PROJECT_ROOT)},
+        [f"/usr/bin/{argv[0]}", *argv[1:]],
+        capture_output=True, text=True, cwd=resolved_cwd, timeout=timeout,
+        env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
     )
     output = result.stdout + result.stderr
     if len(output) > MAX_OUTPUT_BYTES:

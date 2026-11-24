@@ -36,11 +36,8 @@ mcp = FastMCP("nazir-tools")
 
 @mcp.tool()
 def run_command(cmd: str, cwd: str = None, timeout: int = 30, dry_run: bool = False) -> str:
-    """
-    Run a shell command inside PROJECT_ROOT.
-    Blocked: rm -rf, mkfs, sudo, fork bombs, and other destructive patterns.
-    cwd must be inside PROJECT_ROOT if provided.
-    dry_run: if True, validates the command but does not execute it.
+    """Run echo with literal arguments, or pwd/ls without arguments, in a project directory.
+    dry_run validates the request and returns a preview.
     """
     return safe_run_command(cmd, cwd, timeout, dry_run)
 
