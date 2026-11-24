@@ -48,6 +48,8 @@ while true; do
     log "Claude exited $EXIT_CODE."
 
     CURRENT=$(cat "$TASK_FILE" 2>/dev/null || echo "")
-    [ "$CURRENT" = "$TASK" ] && echo "DONE" > "$TASK_FILE"
+    if [ "$EXIT_CODE" -eq 0 ] && [ "$CURRENT" = "$TASK" ]; then
+        echo "DONE" > "$TASK_FILE"
+    fi
     sleep 5
 done
