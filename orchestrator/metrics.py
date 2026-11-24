@@ -241,7 +241,8 @@ def cost_report(period: str = "week") -> dict:
             "delegations":        row["delegations"],
             "gemini_tokens":      row["gemini_tokens"],
             "claude_tokens_avoided": row["claude_tokens_avoided"],
-            "dollars_saved":      round(row["dollars_saved"], 4),
+            "estimated_avoided_claude_cost_usd": round(row["dollars_saved"], 4),
+            "dollars_saved":      round(row["dollars_saved"], 4),  # compatibility alias
             "avg_latency_ms":     int(row["avg_latency_ms"]),
             "first_delegation":   row["first_delegation"],
             "last_delegation":    row["last_delegation"],
@@ -264,12 +265,12 @@ def format_report(report: dict) -> str:
         f"{'─' * 40}",
         f"Delegations:          {d['delegations']}",
         f"Gemini tokens used:   {d['gemini_tokens']:,}",
-        f"Claude tokens avoided:{d['claude_tokens_avoided']:,}",
-        f"Dollars saved:        ${d['dollars_saved']:.4f}",
+        f"Estimated Claude tokens avoided: {d['claude_tokens_avoided']:,}",
+        f"Estimated avoided Claude cost (excludes Gemini cost): ${d['dollars_saved']:.4f}",
         f"Avg latency:          {d['avg_latency_ms']}ms",
     ]
     if d["top_tasks"]:
-        lines.append(f"\nTop tasks by savings:")
+        lines.append(f"\nTop tasks by estimated avoided cost:")
         for t in d["top_tasks"]:
             lines.append(f"  {t['task']:<30} {t['calls']}x  ${t['saved']:.4f}")
     lines.append(f"\n{d['pricing_model']}")

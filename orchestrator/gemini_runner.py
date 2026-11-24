@@ -40,6 +40,16 @@ def run_gemini(
     new_session: bool = False,
     timeout: int = 180,
 ) -> str:
+    """Return response text for callers that do not need usage information."""
+    return run_gemini_with_usage(prompt, task_name, new_session, timeout)[0]
+
+
+def run_gemini_with_usage(
+    prompt: str,
+    task_name: str = None,
+    new_session: bool = False,
+    timeout: int = 180,
+) -> tuple[str, int, float]:
     """
     Run a prompt via Gemini CLI headless mode.
 
@@ -50,7 +60,7 @@ def run_gemini(
         timeout:      Seconds. --yolo takes ~8s to init — keep >= 60.
 
     Returns:
-        The model's response text.
+        Response text, measured Gemini tokens, and estimated avoided Claude cost.
 
     Raises:
         RuntimeError: On auth failure (exit 41) or any other non-zero exit.
@@ -102,9 +112,12 @@ def run_gemini(
         ACTIVE_SESSIONS[task_name] = session_id
 
     # Record metrics (Phase 6) — fire-and-forget, never block on failure
+    dollars = 0.0
+    tokens = 0
     try:
-        from orchestrator.metrics import record
-        record(
+        from orchestrator.metrics import parse_stats, record
+        tokens = parse_stats(data.get("stats", {}))["total_tokens"]
+        dollars = record(
             stats=data.get("stats", {}),
             task_name=task_name,
             prompt=prompt[:120] if prompt else None,
@@ -113,7 +126,7 @@ def run_gemini(
     except Exception:
         pass  # metrics are never load-bearing
 
-    return data.get("response", result.stdout)
+    return data.get("response", result.stdout), tokens, dollars
 
 
 def save_sessions(path: Path) -> None:

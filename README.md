@@ -2,22 +2,17 @@
 
 **A Linux-native AI agent platform that uses Claude as the orchestrator brain and Gemini CLI as the execution hands.**
 
-Routes large file analysis and bulk code generation to Gemini's 1M-context window — sparing Claude's expensive context for reasoning and decisions — and tracks the dollar savings from every delegation in real time.
+Routes large file analysis and bulk code generation to Gemini's 1M-context window — sparing Claude's expensive context for reasoning and decisions — and estimates the avoided Claude cost from every delegation in real time.
 
 ---
 
-## Results (measured, not claimed)
+## Results and measurement
 
-| Metric | Value |
-|--------|-------|
-| Gemini delegations | **218** |
-| Tokens routed to Gemini | **5,083,231** |
-| Estimated dollars saved vs Claude-only | **$7.41** |
-| Delegation ratio | **~66% of tokens handled by Gemini** |
-| Test suite | **166/166 passing** |
-| Real mission shipped | **`dry_run` flag — Gemini correct on first try** |
+Run `python -c 'from orchestrator.metrics import cost_report, format_report; print(format_report(cost_report("all")))'` in the project environment for this checkout’s totals.
 
-Numbers are live from `memory/metrics.db` — updated every session.
+Each successful Gemini call contributes one delegation. **Estimated avoided Claude cost** applies the configured Claude input and output rates to Gemini’s measured token counts. Gemini charges and subscription costs are excluded. Historical databases can include duplicate coder entries and test traffic.
+
+The delegation ratio is Gemini tokens divided by the sum of Gemini tokens and actual Claude tokens used over the same period. Claude usage is currently unmeasured, so the dashboard displays the ratio as unavailable.
 
 ---
 
@@ -44,7 +39,7 @@ nazir-tools MCP + DesktopCommanderMCP ── BODY
 Your filesystem
 ```
 
-**The key innovation:** Claude's context window stays clean for reasoning. Gemini handles the token-heavy work at a fraction of the cost. Every delegation is recorded with token counts and estimated dollar savings.
+**The key innovation:** Claude's context window stays clean for reasoning. Gemini handles the token-heavy work at a fraction of the cost. Every delegation is recorded with token counts and estimated avoided Claude cost.
 
 ### Component Map
 
@@ -56,7 +51,7 @@ Your filesystem
 | nazir-tools (Python MCP) | 20+ project-specific tools, path-validated |
 | `orchestrator/agents.py` | 4-role subagent pipeline: planner→coder→tester→reviewer |
 | `orchestrator/metrics.py` | SQLite cost engine — tokens and $ per delegation |
-| `dashboard/` | Textual TUI — live token meter, $ saved counter, task history |
+| `dashboard/` | Textual TUI — live token meter, estimated avoided cost, task history |
 | Heartbeat daemon | Detects stalled agent, stashes work, triggers recovery |
 | systemd `--user` services | Persistence across restarts, survives logout |
 | Context hooks | PreCompact + Stop → `wrapup.py` — amnesia structurally solved |
@@ -65,23 +60,7 @@ Your filesystem
 
 ## Dashboard
 
-The terminal TUI shows what Nazir is doing and what it's saving, live:
-
-```
-┌─ Nazir ──────────────────────────────────────────── 18:43:02 ─┐
-│  ⬤ heartbeat: 12s ago   claude-agent: active   sessions: 2    │
-├─ Active Task ──────────────────────────────┬─ $ Saved ─────────┤
-│  Add dry_run flag to safe_run_command      │  This week        │
-│                                            │  $1.73            │
-├─ Token Meter — lifetime ───────────────────│  Lifetime         │
-│  Claude:  2,541,615 tokens (decisions)     │  $7.41            │
-│  Gemini:  5,083,231 tokens (analysis)      │                   │
-│  Delegation ratio: 66.6%                   ├─ Sessions ────────┤
-├─ Recent Tasks ─────────────────────────────│  warmup           │
-│  ✓ dry_run flag shipped     just now $1.73 │  integration-test │
-│  ✓ phase 8 subagents        1h ago   $0.28 └───────────────────┤
-└────────────────────────────────────────────────────────────────┘
-```
+The terminal dashboard shows the active task, Gemini usage, estimated avoided Claude cost, heartbeat, and recent sessions.
 
 Run: `python3 dashboard/app.py`
 Export snapshot: `python3 dashboard/app.py --export-html`
@@ -103,7 +82,7 @@ plan → [code → test]* → review → commit
 | Tester | subprocess | Runs test suite, feeds failures back to Coder |
 | Reviewer | Claude `-p` | Reviews diff — APPROVED or REVISION_NEEDED |
 
-**Mission 01 result:** Gemini implemented a new feature correctly on the first attempt. Pipeline ran unattended. Human assist: 1 test assertion fix, 2 minutes. See `docs/mission-01.md`.
+**Mission 01.** Gemini implemented the feature on its first attempt. The pipeline failed after three iterations. A human fixed the acceptance test to check whether the command had executed, then all seven mission checks passed. [Mission report](docs/mission-01.md)
 
 ---
 
@@ -178,7 +157,7 @@ Nazir/
   orchestrator/
     gemini_runner.py    ← Gemini CLI subprocess manager (sessions, resume, stats)
     agents.py           ← 4-role subagent pipeline (planner/coder/tester/reviewer)
-    metrics.py          ← Token cost engine — SQLite, $ savings per delegation
+    metrics.py          ← Token cost engine — SQLite, estimated avoided Claude cost per delegation
     quota_monitor.py    ← Gemini usage monitor
     task_queue.py       ← Task read/write/mark-done
 
@@ -218,7 +197,7 @@ Nazir/
   tests/
     mission_01_test.py  ← Phase 9 acceptance tests
 
-  test_all_phases.py    ← Full integration suite (166 tests, Phases 0–10)
+  test_all_phases.py    ← Offline suite, live integration, and machine diagnostics
   probe_phase0_5.py     ← Assumption verifier (re-run when upgrading tools)
   Nazir_PRD_v4.md       ← Product requirements (single source of truth)
 ```
@@ -236,10 +215,10 @@ Nazir/
 | 3 | Gemini CLI orchestration — sessions, resume, stats | ✅ |
 | 4 | Heartbeat daemon + systemd `--user` services | ✅ |
 | 5 | Context management — wrapup/catchup hooks, amnesia solved | ✅ |
-| 6 | Metrics engine — SQLite, $ savings per delegation | ✅ |
+| 6 | Metrics engine — SQLite, estimated avoided Claude cost per delegation | ✅ |
 | 7 | Observability dashboard — Textual TUI, SVG/HTML export | ✅ |
 | 8 | Specialized subagents — 4-role pipeline, DI orchestrator | ✅ |
-| 9 | First real mission — feature shipped, Gemini correct 1st try | ✅ |
+| 9 | First real mission — pipeline failed after three iterations, test fixed by hand | ✅ |
 | 10 | Showcase & polish — README, CI, tests | ✅ |
 
 ---
@@ -261,10 +240,10 @@ Three problems that motivated this:
 Nine overlapping controls — none sufficient alone:
 
 1. `validate_path.py` — PROJECT_ROOT enforcement, symlink-safe resolve
-2. `blocklist.py` — blocks `rm -rf`, all `sudo`, fork bombs, disk wipes
+2. The shell MCP tool permits literal `echo` and argument-free `pwd` or `ls`., disk wipes
 3. AppArmor named profile — OS-level for Node process (not `/usr/bin/node`)
 4. Gemini CLI policy TOML — allowlist safe commands, block `curl`/`wget`/`sudo`
-5. `GEMINI_TELEMETRY=false` — no code exfiltration to Google
+5. `GEMINI_TELEMETRY_ENABLED=false` disables optional telemetry. Gemini still sends prompts and selected context to Google for inference.
 6. `.geminiignore` — prevents MemoryDiscovery quota burn on startup
 7. Heartbeat daemon — kills and restarts a looping agent
 8. Git history — every task = commit, rollback always available
@@ -289,4 +268,3 @@ MIT
 ---
 
 *Pop!_OS 22.04 · GNOME 42 · Claude Code 2.1.157 · Gemini CLI 0.41.2*
-*166/166 tests · $7.41 saved · 5,083,231 tokens delegated to Gemini*

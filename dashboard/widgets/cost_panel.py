@@ -50,7 +50,7 @@ class CostPanel(Widget):
     """
 
     def compose(self) -> ComposeResult:
-        yield Static("$ Saved",         id="cost-title")
+        yield Static("Estimated avoided Claude cost",         id="cost-title")
         yield Static("This week",        id="week-label")
         yield Static("$0.0000",          id="week-value")
         yield Static("Lifetime",         id="lifetime-label")

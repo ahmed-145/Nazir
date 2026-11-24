@@ -264,7 +264,7 @@ def cost_report(period: str = "week") -> str:
     period: "today" | "week" | "month" | "all"
 
     Returns a formatted report with delegation count, tokens used,
-    tokens avoided on Claude, estimated dollars saved, and top tasks.
+    estimated Claude cost avoided (excluding Gemini cost), and top tasks.
     """
     from orchestrator.metrics import cost_report as _report, format_report
     return format_report(_report(period))

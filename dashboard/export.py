@@ -101,11 +101,6 @@ def export_html(filename: str = None) -> Path:
     ag_color  = "#4caf50" if snap["agent_status"] == "active" else "#ff9800"
     generated = snap["generated_at"][:19].replace("T", " ")
 
-    total_tok = c["lifetime_gemini_tokens"] + c["lifetime_claude_avoided"]
-    ratio_pct = (
-        c["lifetime_gemini_tokens"] / total_tok * 100 if total_tok else 0
-    )
-
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -155,12 +150,9 @@ def export_html(filename: str = None) -> Path:
 
     <div class="card" style="margin-bottom:16px">
       <h2 class="cyan">Token Meter — lifetime</h2>
-      <div><span class="yellow">Claude avoided:</span> {c['lifetime_claude_avoided']:,} tokens</div>
+      <div><span class="yellow">Estimated Claude tokens avoided:</span> {c['lifetime_claude_avoided']:,} tokens</div>
       <div><span class="cyan">Gemini used:</span>     {c['lifetime_gemini_tokens']:,} tokens</div>
-      <div style="margin-top:8px" class="muted">Delegation ratio: <strong style="color:#e0e0e0">{ratio_pct:.1f}%</strong> routed to Gemini</div>
-      <div class="bar-track">
-        <div class="bar-fill" style="width:{min(ratio_pct,100):.1f}%"></div>
-      </div>
+      <div>Delegation ratio unavailable (Claude usage unmeasured)</div>
     </div>
 
     <div class="card">
@@ -172,7 +164,7 @@ def export_html(filename: str = None) -> Path:
   <!-- Right column -->
   <div>
     <div class="card" style="margin-bottom:16px">
-      <h2 class="green">$ Saved</h2>
+      <h2 class="green">Estimated avoided Claude cost</h2>
       <div class="muted" style="font-size:12px">This week</div>
       <div class="hero">${c['week_dollars']:.4f}</div>
       <div class="muted" style="font-size:12px;margin-top:12px">Lifetime</div>
@@ -189,7 +181,7 @@ def export_html(filename: str = None) -> Path:
     </div>
 
     <div class="card">
-      <h2 class="cyan">Top Tasks by Savings</h2>
+      <h2 class="cyan">Top Tasks by Estimated Avoided Cost</h2>
       <ul>{top_html}</ul>
     </div>
   </div>

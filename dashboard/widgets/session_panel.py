@@ -40,7 +40,7 @@ class SessionPanel(Widget):
     def compose(self) -> ComposeResult:
         yield Static("Sessions",   id="session-title")
         yield Static("(none)",     id="session-body")
-        yield Static("Top Tasks",  id="top-title")
+        yield Static("Top tasks by estimated avoided cost",  id="top-title")
         yield Static("(none)",     id="top-body")
 
     def refresh_data(self, sessions: dict, top_tasks: list[dict]) -> None:

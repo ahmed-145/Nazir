@@ -181,7 +181,7 @@ header("Phase 3 — Gemini CLI Orchestration")
 
 try:
     from orchestrator.gemini_runner import (
-        run_gemini, ACTIVE_SESSIONS, save_sessions, load_sessions, check_quota, _gemini_env
+        run_gemini, run_gemini_with_usage, ACTIVE_SESSIONS, save_sessions, load_sessions, check_quota, _gemini_env
     )
     from orchestrator.quota_monitor import parse_stats, should_use_gemini, save_stats
     from orchestrator.task_queue import (
@@ -200,7 +200,7 @@ else:
 
 # Check --allowed-mcp-server-names none is in cmd
 import inspect
-src = inspect.getsource(run_gemini)
+src = inspect.getsource(run_gemini_with_usage)
 if "--allowed-mcp-server-names" in src and "none" in src:
     ok("--allowed-mcp-server-names none in run_gemini (fast subprocess)")
 else:
@@ -678,7 +678,7 @@ except Exception as e:
 # ── 6.10 format_report() produces readable output ───────────────────────────
 try:
     text = format_report(cost_report("all"))
-    for kw in ("Delegations", "Gemini tokens", "Dollars saved", "Claude"):
+    for kw in ("Delegations", "Gemini tokens", "Estimated avoided Claude cost", "Claude"):
         assert kw in text, f"'{kw}' not in output"
     ok("format_report(): all required fields present in output",
        f"{len(text)} chars")
@@ -705,7 +705,7 @@ except Exception as e:
 try:
     import inspect
     import orchestrator.gemini_runner as gr
-    src = inspect.getsource(gr.run_gemini)
+    src = inspect.getsource(gr.run_gemini_with_usage)
     assert "metrics" in src and "record" in src
     ok("gemini_runner.run_gemini: metrics.record call is present")
 except AssertionError:
@@ -877,10 +877,8 @@ except Exception as e:
 # delegation_ratio returns (int, int, float)
 try:
     _avoided, _gemini, _ratio = delegation_ratio()
-    assert isinstance(_ratio, float)
-    assert 0.0 <= _ratio <= 100.0, f"ratio out of range: {_ratio}"
-    ok("data.delegation_ratio(): returns (int, int, float) in [0,100]",
-       f"{_ratio:.1f}% to Gemini")
+    assert _ratio is None and _avoided is None
+    ok("Delegation ratio unavailable until Claude usage is measured")
 except AssertionError as e:
     fail("data.delegation_ratio() assertion", str(e))
 except Exception as e:
@@ -955,7 +953,7 @@ try:
     assert _html_path.exists(), "HTML file not created"
     _html = _html_path.read_text()
     for _kw in ("heartbeat", "Lifetime", "Active Task", "Token Meter",
-                "Top Tasks", "Sessions", "$ Saved"):
+                "Top Tasks", "Sessions", "Estimated avoided Claude cost"):
         assert _kw in _html, f"keyword missing from HTML: {_kw}"
     assert _html_path.stat().st_size > 3000, "HTML too small (<3KB)"
     ok("export_html(): file created with all required sections",

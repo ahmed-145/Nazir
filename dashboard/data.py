@@ -190,17 +190,11 @@ def cost_summary() -> dict:
         }
 
 
-def delegation_ratio() -> tuple[int, int, float]:
-    """
-    (claude_avoided_tokens, gemini_tokens, ratio_pct)
-    ratio_pct = gemini / (claude + gemini) * 100
-    """
-    s = cost_summary()
-    gemini = s["lifetime_gemini_tokens"]
-    avoided = s["lifetime_claude_avoided"]
-    total = gemini + avoided
-    ratio = (gemini / total * 100) if total > 0 else 0.0
-    return avoided, gemini, ratio
+def delegation_ratio(actual_claude_tokens: int | None = None) -> tuple[int | None, int, float | None]:
+    """Gemini share of measured lifetime tokens. Claude usage is currently unavailable."""
+    gemini = cost_summary()["lifetime_gemini_tokens"]
+    total = None if actual_claude_tokens is None else gemini + actual_claude_tokens
+    return actual_claude_tokens, gemini, (100 * gemini / total if total else None)
 
 
 # ── Snapshot (for export) ─────────────────────────────────────────────────────

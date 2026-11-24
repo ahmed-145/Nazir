@@ -128,33 +128,6 @@ def _git_diff_head() -> str:
     return r.stdout
 
 
-def _record_delegation(task_name: str, output: str) -> float:
-    """
-    Estimate and record a Gemini delegation in the metrics DB.
-    Returns dollars_saved.
-    """
-    try:
-        from orchestrator.metrics import record
-        # Estimate tokens from output length (rough: 4 chars ≈ 1 token)
-        est_tokens = max(len(output) // 4, 10)
-        fake_stats = {
-            "models": {
-                "gemini-2.0-flash": {
-                    "api": {"totalLatencyMs": 0},
-                    "tokens": {
-                        "input": est_tokens,
-                        "candidates": est_tokens // 4,
-                        "cached": 0,
-                        "total": est_tokens + est_tokens // 4,
-                    },
-                }
-            }
-        }
-        return record(stats=fake_stats, task_name=task_name, prompt=task_name[:120])
-    except Exception:
-        return 0.0
-
-
 # ── Agent roles ───────────────────────────────────────────────────────────────
 
 class PlannerAgent:
@@ -210,7 +183,7 @@ class CoderAgent:
     """
 
     def run(self, task: str, context: dict = None) -> AgentResult:
-        from orchestrator.gemini_runner import run_gemini, ACTIVE_SESSIONS
+        from orchestrator.gemini_runner import run_gemini_with_usage
         context = context or {}
         t0 = time.time()
 
@@ -247,11 +220,10 @@ class CoderAgent:
         task_key = f"coder-{task[:40].replace(' ', '-')}"
 
         try:
-            response = run_gemini(prompt, task_name=task_key)
-            dollars = _record_delegation(task_key, response)
+            response, tokens, dollars = run_gemini_with_usage(prompt, task_name=task_key)
             return AgentResult(
                 "coder", True, response, {"dollars_saved": dollars},
-                len(response) // 4, "", time.time() - t0
+                tokens, "", time.time() - t0
             )
         except Exception as e:
             return AgentResult("coder", False, "", {}, 0, str(e), time.time() - t0)
@@ -507,5 +479,5 @@ def pipeline_summary(result: PipelineResult) -> str:
     if not result.success:
         lines.append(f"  Reason: {result.failure_reason}")
     if result.dollars_saved:
-        lines.append(f"  $ saved: ${result.dollars_saved:.4f}")
+        lines.append(f"  Estimated avoided Claude cost: ${result.dollars_saved:.4f}")
     return "\n".join(lines)
