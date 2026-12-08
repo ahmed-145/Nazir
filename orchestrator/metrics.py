@@ -1,7 +1,7 @@
 """
 Nazir metrics engine — Phase 6.
 
-Captures Gemini usage, Claude pipeline usage and estimated avoided Claude cost.
+Captures Gemini usage, brain pipeline usage and estimated avoided Claude cost.
 Uses the stats block returned by every --output-format json call.
 
 Storage: memory/metrics.db (SQLite)
@@ -14,6 +14,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+from orchestrator.brains import TokenUsage
 from orchestrator.claude_usage import Usage
 
 PROJECT_ROOT = Path(os.environ.get(
@@ -67,6 +68,11 @@ def _db() -> sqlite3.Connection:
         ("claude_cache_read_tokens", "INTEGER NOT NULL DEFAULT 0"),
         ("claude_cache_creation_tokens", "INTEGER NOT NULL DEFAULT 0"),
         ("claude_measured_at", "TEXT"),
+        ("brain", "TEXT"),
+        ("brain_input_tokens", "INTEGER"),
+        ("brain_output_tokens", "INTEGER"),
+        ("brain_measured_at", "TEXT"),
+        ("gemini_usage_measured", "INTEGER NOT NULL DEFAULT 0"),
     )
     columns = {row[1] for row in conn.execute("PRAGMA table_info(delegations)")}
     if any(name not in columns for name, _ in measured_columns):
@@ -76,6 +82,18 @@ def _db() -> sqlite3.Connection:
         for name, definition in measured_columns:
             if name not in columns:
                 conn.execute(f"ALTER TABLE delegations ADD COLUMN {name} {definition}")
+        if "gemini_usage_measured" not in columns:
+            conn.execute("UPDATE delegations SET gemini_usage_measured = 1 WHERE gemini_total_tokens > 0")
+        if "brain" not in columns:
+            # Before brain selection, all identified pipelines ran Claude.
+            conn.execute("""
+                UPDATE delegations SET brain = 'claude',
+                    brain_input_tokens = CASE WHEN claude_measured_at IS NOT NULL THEN
+                        claude_input_tokens + claude_cache_read_tokens + claude_cache_creation_tokens END,
+                    brain_output_tokens = CASE WHEN claude_measured_at IS NOT NULL THEN claude_output_tokens END,
+                    brain_measured_at = claude_measured_at
+                WHERE pipeline_id IS NOT NULL
+            """)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS daily_summary (
             date            TEXT PRIMARY KEY,
@@ -151,6 +169,7 @@ def record(
     session_id: str | None = None,
     *,
     pipeline_id: str | None = None,
+    brain: str | None = None,
 ) -> float:
     """
     Record one delegation event.
@@ -158,6 +177,11 @@ def record(
     Returns the dollars_saved for this call.
     """
     parsed = parse_stats(stats)
+    models = stats.get("models", {})
+    has_usage = bool(models) and all(
+        type(model.get("tokens", {}).get("total")) is int and model["tokens"]["total"] >= 0
+        for model in models.values()
+    )
     avoided_in, avoided_out, dollars = estimate_savings(
         parsed["input_tokens"], parsed["output_tokens"]
     )
@@ -173,14 +197,14 @@ def record(
                 gemini_input_tokens, gemini_output_tokens, gemini_cached_tokens,
                 gemini_total_tokens, gemini_models, latency_ms,
                 claude_avoided_input, claude_avoided_output,
-                dollars_saved, session_id, pipeline_id
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                dollars_saved, session_id, pipeline_id, brain, gemini_usage_measured
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
             ts, task_name, (prompt or "")[:120],
             parsed["input_tokens"], parsed["output_tokens"],
             parsed["cached_tokens"], parsed["total_tokens"],
             json.dumps(parsed["models"]), parsed["latency_ms"],
-            avoided_in, avoided_out, dollars, session_id, pipeline_id,
+            avoided_in, avoided_out, dollars, session_id, pipeline_id, brain, has_usage,
         ))
 
         # Upsert daily summary
@@ -201,28 +225,33 @@ def record(
     return dollars
 
 
-def attach_claude_usage(pipeline_id: str, usage: Usage) -> None:
-    """Store pipeline-wide Claude counts once, and mark all its Gemini rows as paired."""
+def attach_brain_usage(pipeline_id: str, brain: str, usage: TokenUsage) -> None:
+    """Store the run's brain usage once and pair all of its Gemini rows."""
     conn = _db()
     try:
         with conn:
             conn.execute("""
                 UPDATE delegations
-                SET claude_measured_at = (
-                    SELECT MIN(timestamp) FROM delegations WHERE pipeline_id = :pipeline
-                ),
-                    claude_input_tokens = CASE WHEN delegations.id = first.id THEN :input ELSE 0 END,
-                    claude_output_tokens = CASE WHEN delegations.id = first.id THEN :output ELSE 0 END,
-                    claude_cache_read_tokens = CASE WHEN delegations.id = first.id THEN :cache_read ELSE 0 END,
-                    claude_cache_creation_tokens = CASE WHEN delegations.id = first.id THEN :cache_write ELSE 0 END
-                FROM (SELECT MIN(id) AS id FROM delegations WHERE pipeline_id = :pipeline) AS first
+                SET brain = :brain,
+                    brain_measured_at = first.timestamp,
+                    brain_input_tokens = CASE WHEN delegations.id = first.id THEN :input ELSE 0 END,
+                    brain_output_tokens = CASE WHEN delegations.id = first.id THEN :output ELSE 0 END
+                FROM (
+                    SELECT MIN(id) AS id, MIN(timestamp) AS timestamp
+                    FROM delegations WHERE pipeline_id = :pipeline
+                ) AS first
                 WHERE pipeline_id = :pipeline
             """, {
-                "pipeline": pipeline_id, "input": usage.input_tokens, "output": usage.output_tokens,
-                "cache_read": usage.cache_read_input_tokens, "cache_write": usage.cache_creation_input_tokens,
+                "pipeline": pipeline_id, "brain": brain,
+                "input": usage.input_tokens, "output": usage.output_tokens,
             })
     finally:
         conn.close()
+
+
+def attach_claude_usage(pipeline_id: str, usage: Usage) -> None:
+    """Compatibility entry point for callers with raw Claude usage."""
+    attach_brain_usage(pipeline_id, "claude", TokenUsage(usage.cache_inclusive_input, usage.output_tokens))
 
 
 def cost_report(period: str = "week") -> dict:
@@ -281,24 +310,53 @@ def cost_report(period: str = "week") -> dict:
             LIMIT 5
         """, args).fetchall()
 
-        measured_filter = "WHERE claude_measured_at IS NOT NULL"
+        brain_filter = "WHERE brain IS NOT NULL"
         if args:
-            measured_filter += " AND date(claude_measured_at) >= ?"
-        measured = conn.execute(f"""
-            SELECT COUNT(*) AS paired,
-                   COALESCE(SUM(gemini_total_tokens), 0) AS gemini,
-                   COALESCE(SUM(claude_input_tokens + claude_output_tokens
-                                + claude_cache_read_tokens + claude_cache_creation_tokens), 0) AS claude
-            FROM delegations
-            {measured_filter}
-        """, args).fetchone()
-        claude = measured["claude"] if measured["paired"] else None
-        paired_gemini = measured["gemini"]
-        denominator = paired_gemini + (claude or 0)
+            brain_filter += " AND date(COALESCE(brain_measured_at, timestamp)) >= ?"
+        brain_rows = conn.execute(f"""
+            WITH gemini_runs AS (
+                SELECT pipeline_id, MIN(gemini_usage_measured) AS measured
+                FROM delegations WHERE pipeline_id IS NOT NULL GROUP BY pipeline_id
+            ), measurements AS (
+                SELECT delegations.*, (brain_measured_at IS NOT NULL AND gemini_runs.measured = 1) AS paired
+                FROM delegations LEFT JOIN gemini_runs USING (pipeline_id)
+            )
+            SELECT brain,
+                   SUM(gemini_total_tokens) AS gemini,
+                   SUM(CASE WHEN paired THEN gemini_total_tokens END) AS paired_gemini,
+                   SUM(CASE WHEN paired THEN brain_input_tokens + brain_output_tokens END) AS paired_brain,
+                   SUM(brain_input_tokens) AS input_tokens,
+                   SUM(brain_output_tokens) AS output_tokens,
+                   COUNT(DISTINCT CASE WHEN brain_measured_at IS NULL THEN pipeline_id END) AS unmeasured_runs,
+                   COUNT(DISTINCT CASE WHEN NOT paired THEN pipeline_id END) AS unpaired_runs
+            FROM measurements
+            {brain_filter}
+            GROUP BY brain
+        """, args)
+        by_brain = {}
+        for brain in brain_rows:
+            inputs, outputs = brain["input_tokens"], brain["output_tokens"]
+            tokens = inputs + outputs if inputs is not None and outputs is not None else None
+            gemini = brain["paired_gemini"]
+            paired_brain = brain["paired_brain"]
+            denominator = gemini + paired_brain if gemini is not None and paired_brain is not None else 0
+            by_brain[brain["brain"]] = {
+                "brain_input_tokens": inputs,
+                "brain_output_tokens": outputs,
+                "brain_tokens": tokens,
+                "gemini_tokens": brain["gemini"],
+                "paired_gemini_tokens": gemini,
+                "paired_brain_tokens": paired_brain,
+                "delegation_ratio": gemini / denominator if denominator else None,
+                "unmeasured_runs": brain["unmeasured_runs"],
+                "unpaired_runs": brain["unpaired_runs"],
+            }
+        claude = by_brain.get("claude", {})
         return {
-            "claude_tokens": claude,
-            "paired_gemini_tokens": paired_gemini,
-            "delegation_ratio": paired_gemini / denominator if denominator else None,
+            "by_brain": by_brain,
+            "claude_tokens": claude.get("brain_tokens"),
+            "paired_gemini_tokens": claude.get("paired_gemini_tokens") or 0,
+            "delegation_ratio": claude.get("delegation_ratio"),
             "measured_claude_spend_change_usd": None,
             "period":             period,
             "delegations":        row["delegations"],
@@ -325,21 +383,35 @@ def cost_report(period: str = "week") -> dict:
 def format_report(report: dict) -> str:
     """Human-readable cost report for MCP tool output."""
     d = report
-    ratio = d["delegation_ratio"]
-    claude = d["claude_tokens"]
     lines = [
         f"Nazir Cost Report — {d['period']}",
         f"{'─' * 40}",
         f"Delegations:          {d['delegations']}",
         f"Gemini tokens used:   {d['gemini_tokens']:,}",
-        "Measured Claude tokens: " + (f"{claude:,}" if claude is not None else "unavailable"),
-        f"Gemini tokens in measured runs: {d['paired_gemini_tokens']:,}",
-        "Delegation ratio: " + (f"{ratio:.1%}" if ratio is not None else "unavailable"),
         "Measured Claude spend change: unavailable (requires a comparable Claude-only spend baseline)",
         f"Estimated Claude tokens avoided: {d['claude_tokens_avoided']:,}",
         f"Estimated avoided Claude cost (excludes Gemini cost): ${d['dollars_saved']:.4f}",
         f"Avg latency:          {d['avg_latency_ms']}ms",
     ]
+    brain_reports = d["by_brain"] or {"unattributed": {}}
+    for name, usage in sorted(brain_reports.items()):
+        measured = usage.get("brain_tokens")
+        paired = usage.get("paired_gemini_tokens")
+        ratio = usage.get("delegation_ratio")
+        lines.extend([
+            f"\nBrain: {name}",
+            "Measured brain tokens: " + (
+                f"{measured:,} ({usage['brain_input_tokens']:,} input, {usage['brain_output_tokens']:,} output)"
+                if measured is not None else "unavailable"
+            ),
+            "Gemini tokens for this brain: " + (
+                f"{usage['gemini_tokens']:,}" if "gemini_tokens" in usage else "unavailable"
+            ),
+            "Gemini tokens in measured runs: " + (f"{paired:,}" if paired is not None else "unavailable"),
+            "Delegation ratio: " + (f"{ratio:.1%}" if ratio is not None else "unavailable"),
+        ])
+        if usage.get("unpaired_runs"):
+            lines.append(f"Delegation ratio unavailable for {usage['unpaired_runs']} pipeline run(s)")
     if d["top_tasks"]:
         lines.append("\nTop tasks by estimated avoided cost:")
         for t in d["top_tasks"]:

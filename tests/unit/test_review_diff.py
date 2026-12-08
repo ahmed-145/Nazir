@@ -4,6 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 from orchestrator import agents
+from orchestrator.brains.claude import ClaudeBrain
 
 
 @pytest.fixture
@@ -18,7 +19,7 @@ def repo(tmp_path, monkeypatch):
 
 def test_empty_review_fails(repo, monkeypatch):
     query = Mock(side_effect=AssertionError("empty review called Claude"))
-    monkeypatch.setattr(agents, "_run_claude", query)
+    monkeypatch.setattr(ClaudeBrain, "review", query)
     assert not agents.ReviewerAgent().run("task").success
     (repo / "other").touch()
     assert not agents.ReviewerAgent().run("task", {"diff": ""}).success
@@ -33,7 +34,7 @@ def test_review_includes_new_files_and_preserves_index(repo, monkeypatch):
     (repo / "first").write_text("working version")
     (repo / "new file").write_text("x" * 5000 + "\nend of new file\n")
     query = Mock(return_value='{"decision":"APPROVED"}')
-    monkeypatch.setattr(agents, "_run_claude", query)
+    monkeypatch.setattr(ClaudeBrain, "review", query)
     assert agents.ReviewerAgent().run("task").success
     prompt = query.call_args.args[0]
     assert "b/new file" in prompt and "+end of new file" in prompt

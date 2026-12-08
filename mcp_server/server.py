@@ -267,8 +267,7 @@ def update_claude_md(
 @mcp.tool()
 def cost_report(period: str = "week") -> str:
     """
-    Show token delegation savings and estimated dollar cost avoided by using
-    Gemini instead of Claude for bulk analysis and code generation.
+    Show measured brain and Gemini usage, delegation ratios and the Claude cost estimate.
 
     period: "today" | "week" | "month" | "all"
 
@@ -377,4 +376,8 @@ def run_pipeline(task: str, dry_run: bool = True, max_iterations: int = 3) -> st
 
 
 if __name__ == "__main__":
+    from orchestrator.agents import PROJECT_ROOT as PIPELINE_ROOT
+    from orchestrator.brains import configured_brain
+
+    configured_brain(PIPELINE_ROOT)
     mcp.run()

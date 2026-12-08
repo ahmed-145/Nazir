@@ -56,8 +56,8 @@ def test_pipeline_pairs_usage_once_across_retries(monkeypatch, tmp_path):
         agents.AgentResult("tester", True, "", {"returncode": 0}),
     ]
 
-    def delegate(prompt, *, task_name, pipeline_id):
-        return "updated", 12, metrics.record(STATS, task_name=task_name, pipeline_id=pipeline_id)
+    def delegate(prompt, *, task_name, pipeline_id, brain):
+        return "updated", 12, metrics.record(STATS, task_name=task_name, pipeline_id=pipeline_id, brain=brain)
 
     monkeypatch.setattr(gemini_runner, "run_gemini_with_usage", delegate)
     metrics.record(STATS)
@@ -79,6 +79,7 @@ def test_migration_preserves_legacy_row(metrics_db):
         for name in (
             "pipeline_id", "claude_input_tokens", "claude_output_tokens",
             "claude_cache_read_tokens", "claude_cache_creation_tokens", "claude_measured_at",
+            "brain", "brain_input_tokens", "brain_output_tokens", "brain_measured_at", "gemini_usage_measured",
         ):
             conn.execute(f"ALTER TABLE delegations DROP COLUMN {name}")
 
@@ -90,3 +91,21 @@ def test_migration_preserves_legacy_row(metrics_db):
         assert conn.execute(
             "SELECT claude_input_tokens, claude_output_tokens, claude_measured_at FROM delegations"
         ).fetchone() == (0, 0, None)
+
+
+def test_migration_retains_normalized_claude_measurement(metrics_db):
+    metrics.record(STATS, pipeline_id="original")
+    with sqlite3.connect(metrics_db) as conn:
+        conn.execute("""
+            UPDATE delegations SET claude_input_tokens = 5, claude_output_tokens = 3,
+                claude_cache_read_tokens = 7, claude_cache_creation_tokens = 2, claude_measured_at = timestamp
+        """)
+        for name in (
+            "brain", "brain_input_tokens", "brain_output_tokens", "brain_measured_at", "gemini_usage_measured",
+        ):
+            conn.execute(f"ALTER TABLE delegations DROP COLUMN {name}")
+
+    claude = metrics.cost_report("all")["by_brain"]["claude"]
+    assert claude["brain_input_tokens"] == 14
+    assert claude["brain_output_tokens"] == 3
+    assert claude["delegation_ratio"] == pytest.approx(12 / 29)

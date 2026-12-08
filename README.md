@@ -1,8 +1,8 @@
 # Nazir
 
-**A Linux-native AI agent platform that uses Claude as the orchestrator brain and Gemini CLI as the execution hands.**
+**A Linux-native AI agent platform that uses Claude Code or Codex for planning and review, and Gemini CLI for execution.**
 
-Routes large file analysis and bulk code generation to Gemini's 1M-context window. Nazir measures token usage from both models in pipeline runs with matching Claude Code transcripts.
+Routes large file analysis and bulk code generation to Gemini's 1M-context window. Nazir measures token usage from both sides of pipeline runs with matching local transcripts.
 
 ---
 
@@ -12,18 +12,20 @@ Run `python -c 'from orchestrator.metrics import cost_report, format_report; pri
 
 Each successful Gemini call contributes one delegation. **Estimated avoided Claude cost** applies the configured Claude input and output rates to Gemini’s measured token counts. Gemini charges and subscription costs are excluded. Historical databases can include duplicate coder entries and test traffic.
 
-Pipeline runs record actual Claude planner and reviewer tokens from their local Claude Code JSONL sessions. The delegation ratio divides measured Gemini tokens by combined Gemini and Claude tokens for runs with both measurements. Claude totals include cache reads and cache creation. Set `NAZIR_CLAUDE_PROJECTS` to override `~/.claude/projects`. Historical and standalone Gemini calls remain in the Gemini total. A measured change in Claude spend requires a comparable Claude-only spend baseline, so the report shows it as unavailable.
+The report groups pipeline results by brain and divides Gemini tokens by combined Gemini and brain tokens for runs with both measurements. Brain input means all reported input, including cached context. For Claude Code, it sums `input_tokens`, `cache_read_input_tokens`, and `cache_creation_input_tokens` after deduplicating assistant blocks by `message.id`. Codex's `input_tokens` already includes cached input. Nazir uses cumulative transcript deltas within completed turns and establishes a new baseline when counters reset. When required snapshots are missing, usage is unavailable and the run is excluded from the ratio. Historical and standalone Gemini calls remain in the overall Gemini total.
 
-The **55.8%** verification result comes from a test fixture with 24 Gemini tokens and 19 Claude tokens. There is no published live delegation ratio or paired Claude-only token delta. Claude Code was signed out when the comparison was attempted. The dollar figure remains an estimate.
+The **55.8%** verification result comes from a Claude fixture with 24 Gemini tokens and 19 Claude tokens using the cache-inclusive input definition. There is no published live Claude or Codex delegation ratio or paired Claude-only token delta. The dollar figure remains a Claude-priced estimate.
 
 ---
 
 ## Architecture
 
+Set `NAZIR_BRAIN=claude` (the default) or `NAZIR_BRAIN=codex` in `.env`. An exported value takes precedence. The selected CLI handles planning and review. Each CLI needs its own sign-in and local session logs. Claude transcripts default to `~/.claude/projects` and can be redirected with `NAZIR_CLAUDE_PROJECTS`. Codex transcripts live under `$CODEX_HOME/sessions`, defaulting to `~/.codex/sessions`.
+
 ```
 You (describe a task)
         ↓
-Claude Code ── BRAIN
+Claude Code or Codex ── BRAIN
   Plans, reasons, reviews, decides.
   Never reads raw codebases itself.
         ↓
@@ -32,7 +34,7 @@ Claude Code ── BRAIN
 Gemini CLI --yolo ── HANDS
   @dir/ file ingestion (1M context)
   Session resume across calls
-  Returns condensed summary to Claude
+  Returns condensed summary to the selected brain
         ↓
 nazir-tools MCP + DesktopCommanderMCP ── BODY
   Shell, git, search, file ops
@@ -41,13 +43,13 @@ nazir-tools MCP + DesktopCommanderMCP ── BODY
 Your filesystem
 ```
 
-**The key innovation:** Claude's context window stays clean for reasoning. Gemini handles the token-heavy work at a fraction of the cost. Every delegation is recorded with token counts and estimated avoided Claude cost.
+Gemini handles bulk analysis and code generation. Nazir records the measured token counts and reports the estimated avoided Claude cost separately.
 
 ### Component Map
 
 | Component | Role |
 |-----------|------|
-| Claude Code CLI | Orchestrator brain — plans, reviews, decides |
+| Claude Code CLI or Codex CLI | Pluggable planning and review backend |
 | Gemini CLI `--yolo` | Execution backend — 1M context, `@dir/` analysis, session resume |
 | DesktopCommanderMCP | Terminal, file ops (stdio, AppArmor hardened) |
 | nazir-tools (Python MCP) | 20+ project-specific tools, path-validated |
@@ -81,10 +83,10 @@ Set `NAZIR_TEST_COMMAND` in the pipeline process environment to use a task-speci
 
 | Agent | Engine | Responsibility |
 |-------|--------|----------------|
-| Planner | Claude `-p` | Breaks task into steps with acceptance criteria |
+| Planner | Selected brain | Breaks task into steps with acceptance criteria |
 | Coder | Gemini CLI | Writes the code (bulk generation, 1M context) |
 | Tester | subprocess | Runs test suite, feeds failures back to Coder |
-| Reviewer | Claude `-p` | Reviews diff — APPROVED or REVISION_NEEDED |
+| Reviewer | Selected brain | Reviews diff — APPROVED or REVISION_NEEDED |
 
 **Mission 01.** Gemini implemented `dry_run` on its first attempt, but the acceptance test mistook the echoed command text in the dry-run preview for evidence that the command ran. The pipeline stopped after three iterations. A human changed the test to check for a filesystem side effect.
 
