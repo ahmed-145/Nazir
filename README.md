@@ -14,7 +14,9 @@ Each successful Gemini call contributes one delegation. **Estimated avoided Clau
 
 The report groups pipeline results by brain and divides Gemini tokens by combined Gemini and brain tokens for runs with both measurements. Brain input means all reported input, including cached context. For Claude Code, it sums `input_tokens`, `cache_read_input_tokens`, and `cache_creation_input_tokens` after deduplicating assistant blocks by `message.id`. Codex's `input_tokens` already includes cached input. Nazir uses cumulative transcript deltas within completed turns and establishes a new baseline when counters reset. When required snapshots are missing, usage is unavailable and the run is excluded from the ratio. Historical and standalone Gemini calls remain in the overall Gemini total.
 
-The **55.8%** verification result comes from a Claude fixture with 24 Gemini tokens and 19 Claude tokens using the cache-inclusive input definition. There is no published live Claude or Codex delegation ratio or paired Claude-only token delta. The dollar figure remains a Claude-priced estimate.
+A live Codex pipeline run on 8 December 2026 measured an **80.1% Gemini delegation ratio** for one synthetic shipment-aggregation task. The Gemini CLI reported 240,881 tokens across its model entries. Codex planning and review used 59,768 tokens (59,459 cache-inclusive input and 309 output). The acceptance test passed after the Gemini edit, and Codex approved the diff.
+
+The **55.8%** verification result comes from a Claude fixture with 24 Gemini tokens and 19 Claude tokens using the same cache-inclusive input definition. The paired Claude-only token delta is still unavailable. The dollar figure remains a Claude-priced estimate.
 
 ---
 
