@@ -14,9 +14,18 @@ Each successful Gemini call contributes one delegation. **Estimated avoided Clau
 
 The report groups pipeline results by brain and divides Gemini tokens by combined Gemini and brain tokens for runs with both measurements. Brain input means all reported input, including cached context. For Claude Code, it sums `input_tokens`, `cache_read_input_tokens`, and `cache_creation_input_tokens` after deduplicating assistant blocks by `message.id`. Codex's `input_tokens` already includes cached input. Nazir uses cumulative transcript deltas within completed turns and establishes a new baseline when counters reset. When required snapshots are missing, usage is unavailable and the run is excluded from the ratio. Historical and standalone Gemini calls remain in the overall Gemini total.
 
-A live Codex pipeline run on 8 December 2026 measured an **80.1% Gemini delegation ratio** for one synthetic shipment-aggregation task. The Gemini CLI reported 240,881 tokens across its model entries. Codex planning and review used 59,768 tokens (59,459 cache-inclusive input and 309 output). The acceptance test passed after the Gemini edit, and Codex approved the diff.
+On 8 December 2026, the live pipeline completed **one shipment-aggregation task**. Gemini accounted for **80.1% of the tokens in that run**, with 240,881 Gemini tokens and 59,768 Codex tokens. The acceptance test passed after the Gemini edit, and Codex approved the diff. This is a single-run token share. A paired Claude-only run on the same task is required to compare token usage or cost against Claude.
 
-The **55.8%** verification result comes from a Claude fixture with 24 Gemini tokens and 19 Claude tokens using the same cache-inclusive input definition. The paired Claude-only token delta is still unavailable. The dollar figure remains a Claude-priced estimate.
+At standard API list prices, the recorded token usage would cost **$0.12153**:
+
+| Model | Uncached / cached / output tokens | USD per million, in the same order | Token-cost estimate |
+|---|---:|---:|---:|
+| GPT-6.2 Sol (Codex planning and review) | 44,099 / 15,360 / 309 | $2.00 / $0.10 / $10.00 | $0.09282 |
+| Gemini 3.5 Flash-Lite (Gemini coding) | 56,382 / 181,965 / 2,534 | $0.30 / $0.03 / $2.50 | $0.02871 |
+
+The Gemini output count includes 1,861 thinking tokens. The transcript logged `gemini-2.5-flash`, which Google routes to Gemini 3.5 Flash-Lite at the replacement model's rates. The estimate covers tokens only. Actual charges are unavailable from the run logs, which contain no itemized billing records. [OpenAI pricing](https://developers.openai.com/api/docs/models/gpt-6.2-sol) · [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) · [Gemini routing](https://aistudio.google.com/docs/deprecations#gemini-2.5-flash-deprecated-models)
+
+The **55.8%** verification result comes from a Claude fixture with 24 Gemini tokens and 19 Claude tokens using the same cache-inclusive input definition. The cost report's avoided-Claude figure remains a separate estimate priced at Claude rates.
 
 ---
 
