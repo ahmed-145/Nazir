@@ -167,18 +167,26 @@ def cost_summary() -> dict:
     try:
         import sys
         sys.path.insert(0, str(PROJECT_ROOT))
+        from orchestrator.brains import configured_brain
         from orchestrator.metrics import cost_report
         week = cost_report("week")
         all_ = cost_report("all")
+        brain = configured_brain(PROJECT_ROOT)
+        usage = all_["by_brain"].get(brain, {})
         return {
+            "brain": brain,
+            "lifetime_brain_tokens": (
+                usage.get("paired_brain_tokens")
+                if usage.get("delegation_ratio") is not None else usage.get("brain_tokens")
+            ),
             "week_delegations":       week["delegations"],
             "week_dollars":           week["dollars_saved"],
             "lifetime_delegations":   all_["delegations"],
             "lifetime_dollars":       all_["dollars_saved"],
             "lifetime_gemini_tokens": all_["gemini_tokens"],
             "lifetime_claude_tokens": all_["claude_tokens"],
-            "paired_gemini_tokens": all_["paired_gemini_tokens"],
-            "delegation_ratio": all_["delegation_ratio"],
+            "paired_gemini_tokens": usage.get("paired_gemini_tokens"),
+            "delegation_ratio": usage.get("delegation_ratio"),
             "lifetime_claude_avoided":all_["claude_tokens_avoided"],
             "avg_latency_ms":         all_["avg_latency_ms"],
             "top_tasks":              all_["top_tasks"],
@@ -189,7 +197,8 @@ def cost_summary() -> dict:
             "lifetime_delegations": 0, "lifetime_dollars": 0.0,
             "lifetime_gemini_tokens": 0, "lifetime_claude_avoided": 0,
             "avg_latency_ms": 0, "top_tasks": [],
-            "lifetime_claude_tokens": None, "paired_gemini_tokens": 0, "delegation_ratio": None,
+            "brain": "brain", "lifetime_brain_tokens": None,
+            "lifetime_claude_tokens": None, "paired_gemini_tokens": None, "delegation_ratio": None,
         }
 
 
@@ -202,7 +211,7 @@ def delegation_ratio(
     if actual_claude_tokens is None:
         ratio = costs["delegation_ratio"]
         gemini = costs["paired_gemini_tokens"] if ratio is not None else costs["lifetime_gemini_tokens"]
-        return costs["lifetime_claude_tokens"], gemini, None if ratio is None else 100 * ratio
+        return costs["lifetime_brain_tokens"], gemini, None if ratio is None else 100 * ratio
     gemini = costs["lifetime_gemini_tokens"]
     total = None if actual_claude_tokens is None else gemini + actual_claude_tokens
     return actual_claude_tokens, gemini, (100 * gemini / total if total else None)

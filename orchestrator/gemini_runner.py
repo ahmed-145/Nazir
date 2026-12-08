@@ -51,6 +51,7 @@ def run_gemini_with_usage(
     timeout: int = 180,
     *,
     pipeline_id: str | None = None,
+    brain: str | None = None,
 ) -> tuple[str, int, float]:
     """
     Run a prompt via Gemini CLI headless mode.
@@ -125,6 +126,7 @@ def run_gemini_with_usage(
             prompt=prompt[:120] if prompt else None,
             session_id=session_id,
             pipeline_id=pipeline_id,
+            brain=brain,
         )
     except Exception:
         pass  # metrics are never load-bearing

@@ -2,10 +2,10 @@
 Nazir subagent orchestration layer — Phase 8.
 
 Four specialized roles:
-  planner  — Claude -p: breaks task into steps + acceptance criteria
+  planner  — selected brain: breaks task into steps + acceptance criteria
   coder    — Gemini CLI: writes the code (1M context, @dir/ ingestion)
   tester   — runs test suite, feeds stderr back to coder on failure
-  reviewer — Claude -p: reviews diff, returns APPROVED or REVISION_NEEDED
+  reviewer — selected brain: reviews diff, returns APPROVED or REVISION_NEEDED
 
 Pipeline:
   plan → pre-flight → [code → test]* → review → commit
@@ -32,6 +32,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from orchestrator.brains import AgentError, Brain, TokenUsage, configured_brain, make_brain
+
 PROJECT_ROOT = Path(os.environ.get(
     "NAZIR_PROJECT_ROOT",
     Path(__file__).parent.parent
@@ -43,7 +45,11 @@ DEFAULT_TEST_COMMAND = os.environ.get(
     shlex.join([sys.executable, str(PROJECT_ROOT / "test_all_phases.py")]),
 )
 DEFAULT_MAX_ITERATIONS = 3
-_claude_sessions: ContextVar[set[str] | None] = ContextVar("claude_sessions", default=None)
+_active_brain: ContextVar[Brain | None] = ContextVar("active_brain", default=None)
+
+
+def _brain() -> Brain:
+    return _active_brain.get() or make_brain(PROJECT_ROOT, configured_brain(PROJECT_ROOT))
 
 
 # ── Result types ──────────────────────────────────────────────────────────────
@@ -73,10 +79,8 @@ class PipelineResult:
     dollars_saved: float = 0.0
     status: str = "failed"
     preflight: AgentResult | None = None
-
-
-class AgentError(Exception):
-    """Raised when an agent call fails unrecoverably."""
+    brain: str = "claude"
+    brain_usage: TokenUsage | None = None
 
 
 # ── Shared utilities ──────────────────────────────────────────────────────────
@@ -101,36 +105,6 @@ def _extract_json(text: str) -> dict:
         except json.JSONDecodeError:
             pass
     return {}
-
-
-def _run_claude(prompt: str, timeout: int = 120) -> str:
-    """
-    Call claude -p headlessly. Returns stdout text.
-    Raises AgentError on CLI or authentication failure.
-    """
-    command = ["claude", "--dangerously-skip-permissions", "-p", prompt]
-    sessions = _claude_sessions.get()
-    if sessions is not None:
-        session_id = str(uuid4())
-        sessions.add(session_id)
-        command.extend(["--session-id", session_id])
-    result = subprocess.run(
-        command,
-        capture_output=True, text=True, timeout=timeout,
-        cwd=str(PROJECT_ROOT), stdin=subprocess.DEVNULL,
-    )
-    out = result.stdout.strip()
-    if result.returncode != 0:
-        raise AgentError(
-            f"claude -p exited {result.returncode}: {result.stderr[:300]}"
-        )
-    if re.search(
-        r"(?im)^\s*(?:error:\s*)?(?:not logged in|invalid api key|authentication (?:error|failed)"
-        r"|please run /login|failed to authenticate|API Error: 401)",
-        out + "\n" + result.stderr,
-    ):
-        raise AgentError("Claude authentication failed")
-    return out
 
 
 def _git_diff_staged(env=None) -> str:
@@ -160,7 +134,7 @@ def _git_diff_head() -> str:
 
 class PlannerAgent:
     """
-    Claude-driven planner. Breaks a task into ordered steps with
+    Brain-driven planner. Breaks a task into ordered steps with
     acceptance criteria and a list of files likely to be modified.
     """
 
@@ -179,7 +153,7 @@ class PlannerAgent:
         t0 = time.time()
         prompt = f"{self.SYSTEM}\n\nTask: {task}"
         try:
-            raw = _run_claude(prompt, timeout=90)
+            raw = _brain().plan(prompt)
         except (AgentError, OSError, subprocess.TimeoutExpired) as e:
             return AgentResult("planner", False, "", {}, 0, str(e),
                                time.time() - t0)
@@ -250,7 +224,7 @@ class CoderAgent:
 
         try:
             response, tokens, dollars = run_gemini_with_usage(
-                prompt, task_name=task_key, pipeline_id=context.get("pipeline_id"),
+                prompt, task_name=task_key, pipeline_id=context.get("pipeline_id"), brain=context.get("brain"),
             )
             return AgentResult(
                 "coder", True, response, {"dollars_saved": dollars},
@@ -316,7 +290,7 @@ class TesterAgent:
 
 class ReviewerAgent:
     """
-    Claude-driven reviewer. Receives the task description + git diff,
+    Brain-driven reviewer. Receives the task description + git diff,
     returns APPROVED or REVISION_NEEDED with feedback.
     """
 
@@ -350,7 +324,7 @@ class ReviewerAgent:
         prompt = f"{self.SYSTEM}\n\nTask implemented: {task}\n\nGit diff:\n{diff}"
 
         try:
-            raw = _run_claude(prompt, timeout=90)
+            raw = _brain().review(prompt)
         except (AgentError, OSError, subprocess.TimeoutExpired) as e:
             return AgentResult("reviewer", False, "", {}, 0, str(e), time.time() - t0)
 
@@ -380,6 +354,7 @@ class SubagentOrchestrator:
         reviewer_cls: type | None = None,
         test_command: str | None = None,
     ):
+        self.brain = configured_brain(PROJECT_ROOT)
         self.planner_cls  = planner_cls  or PlannerAgent
         self.coder_cls    = coder_cls    or CoderAgent
         self.tester_cls   = tester_cls   or TesterAgent
@@ -402,30 +377,30 @@ class SubagentOrchestrator:
         dry_run=True: runs planning, pre-flight, coding, testing and review, then skips the commit.
         Returns PipelineResult describing what happened at each stage.
         """
-        from orchestrator.claude_usage import DEFAULT_PROJECTS, usage_for_window
-        from orchestrator.metrics import attach_claude_usage
+        from orchestrator.metrics import attach_brain_usage
 
         pipeline_id = str(uuid4())
         started = datetime.now(timezone.utc)
-        sessions: set[str] = set()
-        token = _claude_sessions.set(sessions)
+        brain = make_brain(PROJECT_ROOT, self.brain)
+        token = _active_brain.set(brain)
         try:
-            return self._execute_pipeline(task, dry_run, max_iterations, pipeline_id)
+            result = self._execute_pipeline(task, dry_run, max_iterations, pipeline_id)
         finally:
-            _claude_sessions.reset(token)
-            try:
-                projects = Path(os.environ.get("NAZIR_CLAUDE_PROJECTS", DEFAULT_PROJECTS)).expanduser()
-                usage = usage_for_window(started, datetime.now(timezone.utc), sessions, projects)
-                if usage is not None:
-                    attach_claude_usage(pipeline_id, usage)
-            except (OSError, sqlite3.Error) as exc:
-                logging.getLogger(__name__).warning("Could not record Claude usage: %s", exc)
+            _active_brain.reset(token)
+
+        try:
+            result.brain_usage = brain.usage(started, datetime.now(timezone.utc))
+            if result.brain_usage is not None:
+                attach_brain_usage(pipeline_id, brain.name, result.brain_usage)
+        except (OSError, sqlite3.Error) as exc:
+            logging.getLogger(__name__).warning("Could not record %s usage: %s", brain.name, exc)
+        return result
 
     def _execute_pipeline(
         self, task: str, dry_run: bool, max_iterations: int, pipeline_id: str,
     ) -> PipelineResult:
         t0 = time.time()
-        result = PipelineResult(success=False, task=task)
+        result = PipelineResult(success=False, task=task, brain=self.brain)
 
         # ── 1. Plan ──────────────────────────────────────────────────────────
         planner = self.planner_cls()
@@ -459,6 +434,7 @@ class SubagentOrchestrator:
                 "test_feedback": test_feedback,
                 "iteration":     i,
                 "pipeline_id":   pipeline_id,
+                "brain":         self.brain,
             })
             if i == 0:
                 code_result.data["preflight_output"] = preflight.output
@@ -560,6 +536,8 @@ def pipeline_summary(result: PipelineResult) -> str:
         f"Pipeline {status}: {result.task[:60]}",
         f"  Duration: {result.total_duration_s:.1f}s",
         f"  Iterations: {len(result.iterations)}",
+        f"  Brain: {result.brain}",
+        "  Brain tokens: " + (f"{result.brain_usage.total_tokens:,}" if result.brain_usage else "unavailable"),
     ]
     if result.preflight is not None:
         outcome = {

@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from orchestrator import agents
+from orchestrator.brains.claude import ClaudeBrain
 
 
 def test_failed_coder_cannot_pass_on_unchanged_tests(monkeypatch):
@@ -33,13 +34,13 @@ def test_failed_coder_cannot_pass_on_unchanged_tests(monkeypatch):
 def test_claude_errors_fail_closed(monkeypatch, code, stdout, stderr):
     monkeypatch.setattr(agents.subprocess, "run", lambda *a, **k: CompletedProcess([], code, stdout, stderr))
     with pytest.raises(agents.AgentError):
-        agents._run_claude("plan")
+        ClaudeBrain(agents.PROJECT_ROOT).plan("plan")
 
 
 @pytest.mark.parametrize("raw", ["nonsense", "{}", '{"steps":"wrong"}', '{"steps":[42]}',
                                   '{"steps":["x"],"files_to_modify":42}'])
 def test_invalid_plan_fails(monkeypatch, raw):
-    monkeypatch.setattr(agents, "_run_claude", lambda *a, **k: raw)
+    monkeypatch.setattr(ClaudeBrain, "plan", lambda *a, **k: raw)
     assert not agents.PlannerAgent().run("task").success
 
 

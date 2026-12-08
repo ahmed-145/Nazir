@@ -5,7 +5,7 @@ from textual.widgets import Static
 
 class TokenMeter(Widget):
     """
-    Token delegation meter: measured Claude and Gemini usage.
+    Token delegation meter: measured brain and Gemini usage.
     """
 
     DEFAULT_CSS = """
@@ -20,7 +20,7 @@ class TokenMeter(Widget):
         height: 1;
         margin-bottom: 1;
     }
-    TokenMeter #claude-line {
+    TokenMeter #brain-line {
         height: 1;
         color: $warning;
     }
@@ -37,18 +37,19 @@ class TokenMeter(Widget):
 
     def compose(self) -> ComposeResult:
         yield Static("Token Meter — measured runs", id="meter-title")
-        yield Static("Claude usage unavailable", id="claude-line")
+        yield Static("Brain usage unavailable", id="brain-line")
         yield Static("Gemini:  0 tokens  (analysis + codegen)", id="gemini-line")
         yield Static("Delegation ratio unavailable", id="ratio-label")
 
     def refresh_data(
         self,
-        claude_used: int | None,
+        brain: str,
+        brain_used: int | None,
         gemini_tokens: int,
         ratio_pct: float | None,
     ) -> None:
-        self.query_one("#claude-line", Static).update(
-            "Claude usage unavailable" if claude_used is None else f"Claude: {claude_used:,} tokens"
+        self.query_one("#brain-line", Static).update(
+            f"{brain.title()} usage unavailable" if brain_used is None else f"{brain.title()}: {brain_used:,} tokens"
         )
         self.query_one("#gemini-line", Static).update(
             f"[cyan]Gemini:[/cyan]  {gemini_tokens:>10,} tokens  "

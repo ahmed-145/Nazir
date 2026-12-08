@@ -1,0 +1,12 @@
+{"type":"session_meta","payload":{"id":"fixture"}}
+{"type":"event_msg","timestamp":"2026-05-31T00:00:00Z","payload":{"type":"task_started","turn_id":"one"}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":30,"output_tokens":5,"cached_input_tokens":10},"last_token_usage":{"input_tokens":30,"output_tokens":5}}}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":50,"output_tokens":9,"cached_input_tokens":20},"last_token_usage":{"input_tokens":20,"output_tokens":4}}}}
+{"type":"event_msg","timestamp":"2026-05-31T00:01:00Z","payload":{"type":"task_complete","turn_id":"one"}}
+{"type":"event_msg","timestamp":"2026-05-31T00:02:00Z","payload":{"type":"task_started","turn_id":"two"}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":8,"output_tokens":1},"last_token_usage":{"input_tokens":8,"output_tokens":1}}}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":18,"output_tokens":4},"last_token_usage":{"input_tokens":10,"output_tokens":3}}}}
+{"type":"event_msg","timestamp":"2026-05-31T00:03:00Z","payload":{"type":"task_complete","turn_id":"two"}}
+{"type":"event_msg","timestamp":"2026-05-31T00:04:00Z","payload":{"type":"task_started","turn_id":"three"}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":25}}}}
+{"type":"event_msg","timestamp":"2026-05-31T00:05:00Z","payload":{"type":"task_complete","turn_id":"three"}}

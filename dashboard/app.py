@@ -94,7 +94,7 @@ class NazirDashboard(App):
     def _do_refresh(self) -> None:
         """Pull fresh data from all sources and push to widgets."""
         costs   = cost_summary()
-        claude_used, gemini_tok, ratio = delegation_ratio(costs=costs)
+        brain_used, gemini_tok, ratio = delegation_ratio(costs=costs)
         sessions = active_sessions()
 
         self.query_one(StatusBar).refresh_data(
@@ -109,7 +109,8 @@ class NazirDashboard(App):
         )
         self.query_one(CostPanel).refresh_data(costs=costs)
         self.query_one(TokenMeter).refresh_data(
-            claude_used=claude_used,
+            brain=costs["brain"],
+            brain_used=brain_used,
             gemini_tokens=gemini_tok,
             ratio_pct=ratio,
         )
