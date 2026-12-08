@@ -3,8 +3,8 @@ import subprocess
 import pytest
 
 from heartbeat import rollback
-from security import validate_path as paths
 from mcp_server.tools.shell import safe_run_command
+from security import validate_path as paths
 
 
 def test_path_boundaries_and_shell(tmp_path, monkeypatch):
@@ -33,6 +33,7 @@ def test_recovery_preserves_tracked_work(tmp_path, monkeypatch):
     with pytest.raises(subprocess.CalledProcessError):
         rollback.stash_partial_work()
     git("init", "-q")
+    git("config", "commit.gpgsign", "false")
     tracked = tmp_path / "tracked"
     tracked.write_text("old")
     git("add", "tracked")

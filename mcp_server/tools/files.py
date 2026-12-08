@@ -1,9 +1,9 @@
 import sys
+
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent.parent.parent))
 
-from pathlib import Path
+from mcp_server.config import MAX_OUTPUT_BYTES
 from security.validate_path import validate_path
-from mcp_server.config import PROJECT_ROOT, MAX_OUTPUT_BYTES
 
 
 def safe_read_file(path: str) -> str:

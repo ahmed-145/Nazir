@@ -24,20 +24,25 @@ PROJECT_ROOT = Path(os.environ.get(
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal, Vertical
-from textual.widgets import Header, Footer
 from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.widgets import Footer, Header
 
 from dashboard.data import (
-    heartbeat_label, heartbeat_ok, agent_status,
-    session_count, active_sessions, current_task_text,
-    recent_tasks_formatted, cost_summary, delegation_ratio,
+    active_sessions,
+    agent_status,
+    cost_summary,
+    current_task_text,
+    delegation_ratio,
+    heartbeat_label,
+    heartbeat_ok,
+    recent_tasks_formatted,
 )
-from dashboard.widgets.status_bar  import StatusBar
-from dashboard.widgets.task_panel  import TaskPanel
-from dashboard.widgets.cost_panel  import CostPanel
-from dashboard.widgets.token_meter import TokenMeter
+from dashboard.widgets.cost_panel import CostPanel
 from dashboard.widgets.session_panel import SessionPanel
+from dashboard.widgets.status_bar import StatusBar
+from dashboard.widgets.task_panel import TaskPanel
+from dashboard.widgets.token_meter import TokenMeter
 
 REFRESH_INTERVAL = 2.0  # seconds
 
@@ -89,7 +94,7 @@ class NazirDashboard(App):
     def _do_refresh(self) -> None:
         """Pull fresh data from all sources and push to widgets."""
         costs   = cost_summary()
-        claude_used, gemini_tok, ratio = delegation_ratio()
+        claude_used, gemini_tok, ratio = delegation_ratio(costs=costs)
         sessions = active_sessions()
 
         self.query_one(StatusBar).refresh_data(

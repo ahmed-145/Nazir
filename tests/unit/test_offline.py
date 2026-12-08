@@ -19,8 +19,10 @@ def test_metrics_fixture_starts_empty(metrics_db):
 def test_offline_phase_checks(tmp_path):
     checkout = tmp_path / "checkout"
     checkout.mkdir()
-    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
-    for name in filter(None, tracked):
+    files = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT,
+    ).decode().split("\0")
+    for name in filter(None, files):
         source = ROOT / name
         if source.is_file() and (not name.startswith("memory/") or name.endswith(".py")):
             target = checkout / name

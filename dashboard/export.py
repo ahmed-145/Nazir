@@ -26,7 +26,7 @@ def _ensure_dir() -> Path:
     return EXPORT_DIR
 
 
-def export_svg(filename: str = None) -> Path:
+def export_svg(filename: str | None = None) -> Path:
     """
     Launch NazirDashboard headlessly, take a screenshot, save as SVG.
     Returns the output path.
@@ -50,7 +50,7 @@ def export_svg(filename: str = None) -> Path:
     return out
 
 
-def export_html(filename: str = None) -> Path:
+def export_html(filename: str | None = None) -> Path:
     """
     Write a self-contained HTML snapshot of current dashboard data.
     No Textual dependency — works without a terminal.

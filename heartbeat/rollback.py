@@ -2,8 +2,8 @@
 Git rollback logic for heartbeat recovery.
 Stashes partial work before restarting the agent.
 """
-import subprocess
 import os
+import subprocess
 from pathlib import Path
 
 PROJECT_ROOT = Path(os.environ.get(

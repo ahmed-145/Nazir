@@ -1,5 +1,5 @@
-from textual.widget import Widget
 from textual.app import ComposeResult
+from textual.widget import Widget
 from textual.widgets import Static
 
 
@@ -11,7 +11,7 @@ class CostPanel(Widget):
 
     DEFAULT_CSS = """
     CostPanel {
-        height: 12;
+        height: 13;
         border: round $success;
         padding: 0 1;
     }
@@ -56,6 +56,7 @@ class CostPanel(Widget):
         yield Static("Lifetime",         id="lifetime-label")
         yield Static("$0.0000",          id="lifetime-value")
         yield Static("0 delegations",    id="deleg-count")
+        yield Static("Delegation ratio unavailable", id="cost-ratio")
         yield Static("avg latency: —",   id="avg-latency")
 
     def refresh_data(self, costs: dict) -> None:
@@ -67,6 +68,10 @@ class CostPanel(Widget):
         )
         self.query_one("#deleg-count", Static).update(
             f"{costs['lifetime_delegations']} delegations total"
+        )
+        ratio = costs["delegation_ratio"]
+        self.query_one("#cost-ratio", Static).update(
+            "Delegation ratio unavailable" if ratio is None else f"Delegation ratio: {ratio:.1%}"
         )
         lat = costs["avg_latency_ms"]
         self.query_one("#avg-latency", Static).update(

@@ -1,7 +1,9 @@
 import sys
+
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent.parent.parent))
 
 import subprocess
+
 from mcp_server.config import PROJECT_ROOT
 
 

@@ -4,7 +4,6 @@ Uses the stats block returned by every gemini call.
 """
 import json
 from pathlib import Path
-from typing import Optional
 
 # Thresholds (tune as needed)
 LOW_QUOTA_THRESHOLD = 50       # requests remaining — warn and consider skipping
@@ -34,7 +33,7 @@ def parse_stats(stats: dict) -> dict:
     }
 
 
-def should_use_gemini(stats: Optional[dict] = None) -> bool:
+def should_use_gemini(stats: dict | None = None) -> bool:
     """
     Returns True if it's safe to send a heavy task to Gemini CLI.
     Pass the stats dict from a recent run_gemini() call if available.
@@ -56,7 +55,7 @@ def should_use_gemini(stats: Optional[dict] = None) -> bool:
     return True
 
 
-def load_last_stats() -> Optional[dict]:
+def load_last_stats() -> dict | None:
     """Load stats from the last saved gemini call (written by gemini_runner)."""
     stats_file = Path(__file__).parent.parent / "memory" / "last_gemini_stats.json"
     if stats_file.exists():

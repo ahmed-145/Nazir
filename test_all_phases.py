@@ -4,7 +4,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("suite", nargs="?", choices=["offline", "live", "diagnostics"], default="offline")

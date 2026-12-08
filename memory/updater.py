@@ -35,7 +35,7 @@ def _replace_section(content: str, section_header: str, new_body: str) -> str:
     return re.sub(pattern, replacement, content, flags=re.DOTALL)
 
 
-def prepend_decision(decision: str, date: str = None) -> str:
+def prepend_decision(decision: str, date: str | None = None) -> str:
     """
     Prepend a new entry to the Recent Decisions section.
     Returns the updated CLAUDE.md content.
@@ -101,10 +101,10 @@ def update_gemini_sessions(sessions: dict[str, str]) -> str:
 
 
 def full_update(
-    decision: str = None,
-    architecture: str = None,
-    known_issues: list[str] = None,
-    gemini_sessions: dict[str, str] = None,
+    decision: str | None = None,
+    architecture: str | None = None,
+    known_issues: list[str] | None = None,
+    gemini_sessions: dict[str, str] | None = None,
 ) -> str:
     """
     Apply all updates in one call. Returns the final CLAUDE.md content.
@@ -138,6 +138,6 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1:
         full_update(decision=" ".join(sys.argv[1:]))
-        print(f"[Nazir updater] CLAUDE.md updated.")
+        print("[Nazir updater] CLAUDE.md updated.")
     else:
         print("Usage: python3 memory/updater.py 'decision text'")

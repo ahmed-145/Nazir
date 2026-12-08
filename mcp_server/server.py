@@ -2,7 +2,7 @@
 Nazir custom MCP server — Phase 2 + 5.
 
 Tools exposed to Claude Code and Gemini CLI:
-  Shell:   safe_run_command, ping_heartbeat
+  Shell:   run_command, heartbeat
   Files:   safe_read_file, safe_write_file, list_dir
   Git:     git_status, git_diff, git_log, git_commit, git_add, git_stash, git_stash_pop
   Search:  search_in_files, find_files
@@ -10,7 +10,7 @@ Tools exposed to Claude Code and Gemini CLI:
   Memory:  wrapup, catchup, update_claude_md   ← Phase 5
 
 File tools validate requested paths. Subprocess isolation depends on the tool.
-All shell commands are checked against the blocklist.
+The run_command tool allows echo with literal arguments, or pwd and ls without arguments.
 """
 import sys
 from pathlib import Path
@@ -20,14 +20,20 @@ PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from mcp.server.fastmcp import FastMCP
-from mcp_server.tools.shell import safe_run_command, ping_heartbeat
-from mcp_server.tools.files import safe_read_file, safe_write_file, list_dir
+
+from mcp_server.tools.code import lint_file, run_python, run_tests
+from mcp_server.tools.files import list_dir, safe_read_file, safe_write_file
 from mcp_server.tools.git import (
-    git_status, git_diff, git_log,
-    git_commit, git_add, git_stash, git_stash_pop,
+    git_add,
+    git_commit,
+    git_diff,
+    git_log,
+    git_stash,
+    git_stash_pop,
+    git_status,
 )
-from mcp_server.tools.search import search_in_files, find_files
-from mcp_server.tools.code import run_python, run_tests, lint_file
+from mcp_server.tools.search import find_files, search_in_files
+from mcp_server.tools.shell import ping_heartbeat, safe_run_command
 
 mcp = FastMCP("nazir-tools")
 
@@ -247,9 +253,12 @@ def update_claude_md(
         gemini_sessions=dict(ACTIVE_SESSIONS) if ACTIVE_SESSIONS else None,
     )
     updated = []
-    if decision:      updated.append("Recent Decisions")
-    if architecture:  updated.append("Current Architecture")
-    if known_issues is not None: updated.append("Known Issues")
+    if decision:
+        updated.append("Recent Decisions")
+    if architecture:
+        updated.append("Current Architecture")
+    if known_issues is not None:
+        updated.append("Known Issues")
     return f"CLAUDE.md updated: {', '.join(updated) or 'no changes'}"
 
 
@@ -266,7 +275,8 @@ def cost_report(period: str = "week") -> str:
     Returns a formatted report with delegation count, tokens used,
     estimated Claude cost avoided (excluding Gemini cost), and top tasks.
     """
-    from orchestrator.metrics import cost_report as _report, format_report
+    from orchestrator.metrics import cost_report as _report
+    from orchestrator.metrics import format_report
     return format_report(_report(period))
 
 
@@ -276,8 +286,9 @@ def delegation_stats() -> str:
     Return raw metrics summary as JSON. Useful for the dashboard and
     programmatic access to savings data.
     """
-    from orchestrator.metrics import cost_report as _report
     import json
+
+    from orchestrator.metrics import cost_report as _report
     return json.dumps(_report("all"), indent=2)
 
 
@@ -291,6 +302,7 @@ def dashboard_snapshot() -> str:
     Useful for quick status checks without launching the TUI.
     """
     import json
+
     from dashboard.data import full_snapshot
     return json.dumps(full_snapshot(), indent=2)
 
@@ -327,7 +339,9 @@ def run_agent(role: str, task: str, context_json: str = "{}") -> str:
     Returns the agent's output as text.
     """
     import json
-    from orchestrator.agents import run_agent as _run, AgentError
+
+    from orchestrator.agents import AgentError
+    from orchestrator.agents import run_agent as _run
     try:
         ctx = json.loads(context_json) if context_json.strip() else {}
         result = _run(role, task, ctx)
@@ -348,7 +362,7 @@ def run_agent(role: str, task: str, context_json: str = "{}") -> str:
 def run_pipeline(task: str, dry_run: bool = True, max_iterations: int = 3) -> str:
     """
     Run the full Nazir subagent pipeline on a task:
-      plan → [code → test]* → review → commit
+      plan → pre-flight → [code → test]* → review → commit
 
     task: the task to implement (be specific and self-contained)
     dry_run: if True (default), skips the final git commit — safe for testing

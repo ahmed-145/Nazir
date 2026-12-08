@@ -8,7 +8,7 @@ Four specialized roles:
   reviewer — Claude -p: reviews diff, returns APPROVED or REVISION_NEEDED
 
 Pipeline:
-  plan → [code → test]* → review → commit
+  plan → pre-flight → [code → test]* → review → commit
               ↑____________|
            (on failure, up to max_iterations)
 
@@ -16,16 +16,21 @@ Dependency injection: pass custom agent classes to SubagentOrchestrator
 for testing without external calls (no mocks library needed).
 """
 import json
+import logging
 import os
 import re
-import subprocess
+import shlex
 import shutil
-import tempfile
+import sqlite3
+import subprocess
 import sys
+import tempfile
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional, Type
+from uuid import uuid4
 
 PROJECT_ROOT = Path(os.environ.get(
     "NAZIR_PROJECT_ROOT",
@@ -33,8 +38,12 @@ PROJECT_ROOT = Path(os.environ.get(
 )).resolve()
 sys.path.insert(0, str(PROJECT_ROOT))
 
-DEFAULT_TEST_COMMAND = f"python3 {PROJECT_ROOT}/test_all_phases.py"
+DEFAULT_TEST_COMMAND = os.environ.get(
+    "NAZIR_TEST_COMMAND",
+    shlex.join([sys.executable, str(PROJECT_ROOT / "test_all_phases.py")]),
+)
 DEFAULT_MAX_ITERATIONS = 3
+_claude_sessions: ContextVar[set[str] | None] = ContextVar("claude_sessions", default=None)
 
 
 # ── Result types ──────────────────────────────────────────────────────────────
@@ -54,14 +63,16 @@ class AgentResult:
 class PipelineResult:
     success: bool
     task: str
-    plan: AgentResult = None
+    plan: AgentResult | None = None
     iterations: list = field(default_factory=list)   # list of (code, test) pairs
-    review: AgentResult = None
+    review: AgentResult | None = None
     committed: bool = False
     commit_hash: str = ""
     failure_reason: str = ""
     total_duration_s: float = 0.0
     dollars_saved: float = 0.0
+    status: str = "failed"
+    preflight: AgentResult | None = None
 
 
 class AgentError(Exception):
@@ -97,8 +108,14 @@ def _run_claude(prompt: str, timeout: int = 120) -> str:
     Call claude -p headlessly. Returns stdout text.
     Raises AgentError on CLI or authentication failure.
     """
+    command = ["claude", "--dangerously-skip-permissions", "-p", prompt]
+    sessions = _claude_sessions.get()
+    if sessions is not None:
+        session_id = str(uuid4())
+        sessions.add(session_id)
+        command.extend(["--session-id", session_id])
     result = subprocess.run(
-        ["claude", "--dangerously-skip-permissions", "-p", prompt],
+        command,
         capture_output=True, text=True, timeout=timeout,
         cwd=str(PROJECT_ROOT), stdin=subprocess.DEVNULL,
     )
@@ -107,7 +124,11 @@ def _run_claude(prompt: str, timeout: int = 120) -> str:
         raise AgentError(
             f"claude -p exited {result.returncode}: {result.stderr[:300]}"
         )
-    if re.search(r"(?im)^\s*(?:error:\s*)?(?:not logged in|invalid api key|authentication (?:error|failed)|please run /login|failed to authenticate|API Error: 401)", out + "\n" + result.stderr):
+    if re.search(
+        r"(?im)^\s*(?:error:\s*)?(?:not logged in|invalid api key|authentication (?:error|failed)"
+        r"|please run /login|failed to authenticate|API Error: 401)",
+        out + "\n" + result.stderr,
+    ):
         raise AgentError("Claude authentication failed")
     return out
 
@@ -154,7 +175,7 @@ class PlannerAgent:
         '"estimated_complexity": "low|medium|high"}'
     )
 
-    def run(self, task: str, context: dict = None) -> AgentResult:
+    def run(self, task: str, context: dict | None = None) -> AgentResult:
         t0 = time.time()
         prompt = f"{self.SYSTEM}\n\nTask: {task}"
         try:
@@ -189,7 +210,7 @@ class CoderAgent:
     so follow-up iterations (on test failure) resume in the same session.
     """
 
-    def run(self, task: str, context: dict = None) -> AgentResult:
+    def run(self, task: str, context: dict | None = None) -> AgentResult:
         from orchestrator.gemini_runner import run_gemini_with_usage
         context = context or {}
         t0 = time.time()
@@ -218,7 +239,8 @@ class CoderAgent:
         if feedback:
             prompt_parts += [
                 "",
-                f"IMPORTANT — previous test run failed (iteration {iteration}).",
+                ("Acceptance test failed before coding." if iteration == 0
+                 else f"Previous test run failed (iteration {iteration})."),
                 "Fix these failures:",
                 feedback[:2000],
             ]
@@ -227,7 +249,9 @@ class CoderAgent:
         task_key = f"coder-{task[:40].replace(' ', '-')}"
 
         try:
-            response, tokens, dollars = run_gemini_with_usage(prompt, task_name=task_key)
+            response, tokens, dollars = run_gemini_with_usage(
+                prompt, task_name=task_key, pipeline_id=context.get("pipeline_id"),
+            )
             return AgentResult(
                 "coder", True, response, {"dollars_saved": dollars},
                 tokens, "", time.time() - t0
@@ -241,11 +265,13 @@ class TesterAgent:
     Runs the project test suite and reports pass/fail + stderr for feedback.
     """
 
-    def __init__(self, test_command: str = None):
-        self.test_command = test_command or DEFAULT_TEST_COMMAND
+    def __init__(self, test_command: str | None = None):
+        self.test_command = DEFAULT_TEST_COMMAND if test_command is None else test_command
 
-    def run(self, task: str, context: dict = None) -> AgentResult:
+    def run(self, task: str, context: dict | None = None) -> AgentResult:
         t0 = time.time()
+        if not self.test_command.strip():
+            return AgentResult("tester", False, "", error="No test command configured")
         try:
             result = subprocess.run(
                 self.test_command,
@@ -254,6 +280,17 @@ class TesterAgent:
             )
             passed = result.returncode == 0
             output = result.stdout + result.stderr
+            unavailable = result.returncode < 0 or result.returncode in (126, 127)
+            if context and context.get("preflight") and result.returncode in (2, 3, 4, 5):
+                # Pytest reserves these codes for interruption, errors or no collected tests.
+                argv = shlex.split(self.test_command)
+                executable = Path(argv[0]).name
+                is_pytest = executable == "pytest" or (
+                    executable.startswith("python")
+                    and (argv[1:3] == ["-m", "pytest"]
+                         or len(argv) > 1 and Path(argv[1]).name == "test_all_phases.py")
+                )
+                unavailable = unavailable or is_pytest
 
             # Extract failure summary (lines with FAIL keyword)
             fail_lines = [
@@ -265,7 +302,7 @@ class TesterAgent:
             return AgentResult(
                 "tester", passed, output,
                 {"passed": passed, "feedback": feedback,
-                 "returncode": result.returncode},
+                 "returncode": result.returncode, "stderr": result.stderr, "unavailable": unavailable},
                 0, "" if passed else feedback, time.time() - t0
             )
         except subprocess.TimeoutExpired:
@@ -292,7 +329,7 @@ class ReviewerAgent:
         '"issues": ["issue 1", ...]}'
     )
 
-    def run(self, task: str, context: dict = None) -> AgentResult:
+    def run(self, task: str, context: dict | None = None) -> AgentResult:
         context = context or {}
         t0 = time.time()
 
@@ -307,7 +344,7 @@ class ReviewerAgent:
         elif len(diff.encode()) > 100_000:
             reason = "Diff exceeds the review prompt limit. Split the change for review."
         if reason:
-            data = {"decision": "REVISION_NEEDED", "feedback": reason, "issues": [reason]}
+            data: dict = {"decision": "REVISION_NEEDED", "feedback": reason, "issues": [reason]}
             return AgentResult("reviewer", False, "", data, error=reason)
 
         prompt = f"{self.SYSTEM}\n\nTask implemented: {task}\n\nGit diff:\n{diff}"
@@ -330,18 +367,18 @@ class ReviewerAgent:
 
 class SubagentOrchestrator:
     """
-    Runs the full plan → [code → test]* → review → commit pipeline.
+    Runs the full plan → pre-flight → [code → test]* → review → commit pipeline.
 
     Dependency injection: pass custom agent classes for testing.
     """
 
     def __init__(
         self,
-        planner_cls:  Type = None,
-        coder_cls:    Type = None,
-        tester_cls:   Type = None,
-        reviewer_cls: Type = None,
-        test_command: str  = None,
+        planner_cls: type | None = None,
+        coder_cls: type | None = None,
+        tester_cls: type | None = None,
+        reviewer_cls: type | None = None,
+        test_command: str | None = None,
     ):
         self.planner_cls  = planner_cls  or PlannerAgent
         self.coder_cls    = coder_cls    or CoderAgent
@@ -362,9 +399,31 @@ class SubagentOrchestrator:
         """
         Execute the full subagent pipeline.
 
-        dry_run=True: runs plan/code/test/review but skips the git commit.
+        dry_run=True: runs planning, pre-flight, coding, testing and review, then skips the commit.
         Returns PipelineResult describing what happened at each stage.
         """
+        from orchestrator.claude_usage import DEFAULT_PROJECTS, usage_for_window
+        from orchestrator.metrics import attach_claude_usage
+
+        pipeline_id = str(uuid4())
+        started = datetime.now(timezone.utc)
+        sessions: set[str] = set()
+        token = _claude_sessions.set(sessions)
+        try:
+            return self._execute_pipeline(task, dry_run, max_iterations, pipeline_id)
+        finally:
+            _claude_sessions.reset(token)
+            try:
+                projects = Path(os.environ.get("NAZIR_CLAUDE_PROJECTS", DEFAULT_PROJECTS)).expanduser()
+                usage = usage_for_window(started, datetime.now(timezone.utc), sessions, projects)
+                if usage is not None:
+                    attach_claude_usage(pipeline_id, usage)
+            except (OSError, sqlite3.Error) as exc:
+                logging.getLogger(__name__).warning("Could not record Claude usage: %s", exc)
+
+    def _execute_pipeline(
+        self, task: str, dry_run: bool, max_iterations: int, pipeline_id: str,
+    ) -> PipelineResult:
         t0 = time.time()
         result = PipelineResult(success=False, task=task)
 
@@ -377,16 +436,32 @@ class SubagentOrchestrator:
             return result
 
         # ── 2. Code → Test loop ───────────────────────────────────────────────
-        coder   = self.coder_cls()
-        tester  = self._make_tester()
-        test_feedback = ""
+        tester = self._make_tester()
+        command = DEFAULT_TEST_COMMAND if self.test_command is None else self.test_command
+        result.preflight = preflight = tester.run(task, context={"preflight": True})
+        returncode = preflight.data.get("returncode")
+        if preflight.success:
+            result.status = "spec_invalid"
+            result.failure_reason = f"Acceptance command {command!r} passed before any code change"
+        elif returncode is None or returncode < 0 or returncode in (126, 127) or preflight.data.get("unavailable"):
+            result.status = "test_unavailable"
+            result.failure_reason = f"Cannot run acceptance command {command!r}: {preflight.error}"
+        if result.failure_reason:
+            result.total_duration_s = time.time() - t0
+            return result
+
+        coder = self.coder_cls()
+        test_feedback = preflight.data.get("stderr") or preflight.output or preflight.error
 
         for i in range(max_iterations):
             code_result = coder.run(task, context={
                 "plan":          result.plan.data,
                 "test_feedback": test_feedback,
                 "iteration":     i,
+                "pipeline_id":   pipeline_id,
             })
+            if i == 0:
+                code_result.data["preflight_output"] = preflight.output
             if code_result.success:
                 test_result = tester.run(task, context={"iteration": i})
             else:
@@ -455,18 +530,19 @@ class SubagentOrchestrator:
         )
 
         result.success = True
+        result.status = "success"
         result.total_duration_s = time.time() - t0
         return result
 
 
 # ── Convenience helpers (for MCP tools + CLI) ─────────────────────────────────
 
-def run_agent(role: str, task: str, context: dict = None) -> AgentResult:
+def run_agent(role: str, task: str, context: dict | None = None) -> AgentResult:
     """
     Run a single named agent role.
     role: "planner" | "coder" | "tester" | "reviewer"
     """
-    agents = {
+    agents: dict[str, type[PlannerAgent | CoderAgent | TesterAgent | ReviewerAgent]] = {
         "planner":  PlannerAgent,
         "coder":    CoderAgent,
         "tester":   TesterAgent,
@@ -485,6 +561,14 @@ def pipeline_summary(result: PipelineResult) -> str:
         f"  Duration: {result.total_duration_s:.1f}s",
         f"  Iterations: {len(result.iterations)}",
     ]
+    if result.preflight is not None:
+        outcome = {
+            "spec_invalid": "passed before coding",
+            "test_unavailable": "could not run",
+        }.get(result.status, "failed before coding as expected")
+        lines.append(f"  Pre-flight: {outcome}")
+        if result.preflight.output.strip():
+            lines.append(f"  Pre-flight output: {result.preflight.output.strip()[-1000:]}")
     if result.plan:
         steps = result.plan.data.get("steps", [])
         lines.append(f"  Plan: {len(steps)} steps")

@@ -10,10 +10,10 @@ Monitors /tmp/nazir-heartbeat. If it goes stale for >5 minutes:
 Run as: systemctl --user start heartbeat.service
 Or directly: python3 heartbeat/daemon.py
 """
-import time
-import subprocess
 import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 # Bootstrap project root

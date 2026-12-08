@@ -7,7 +7,7 @@ PROJECT_ROOT = Path(os.environ.get(
 )).resolve()
 
 
-def validate_path(requested: str) -> Path:
+def validate_path(requested: str | Path) -> Path:
     """
     Resolve path and reject anything outside PROJECT_ROOT.
     Handles symlinks, .., and encoded traversal attempts.

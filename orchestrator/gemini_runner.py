@@ -9,9 +9,9 @@ Verified facts from probe_phase0_5.py (2026-05-29, gemini-cli v0.41.2):
 - --yolo takes ~8s to initialise — use timeout >= 60s
 - stderr contains IDE extension warnings — safe to ignore
 """
-import subprocess
 import json
 import os
+import subprocess
 from pathlib import Path
 
 PROJECT_ROOT = Path(os.environ.get(
@@ -36,7 +36,7 @@ def _gemini_env() -> dict:
 
 def run_gemini(
     prompt: str,
-    task_name: str = None,
+    task_name: str | None = None,
     new_session: bool = False,
     timeout: int = 180,
 ) -> str:
@@ -46,9 +46,11 @@ def run_gemini(
 
 def run_gemini_with_usage(
     prompt: str,
-    task_name: str = None,
+    task_name: str | None = None,
     new_session: bool = False,
     timeout: int = 180,
+    *,
+    pipeline_id: str | None = None,
 ) -> tuple[str, int, float]:
     """
     Run a prompt via Gemini CLI headless mode.
@@ -122,6 +124,7 @@ def run_gemini_with_usage(
             task_name=task_name,
             prompt=prompt[:120] if prompt else None,
             session_id=session_id,
+            pipeline_id=pipeline_id,
         )
     except Exception:
         pass  # metrics are never load-bearing

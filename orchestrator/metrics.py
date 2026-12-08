@@ -1,19 +1,20 @@
 """
 Nazir metrics engine — Phase 6.
 
-Captures token usage and estimated dollar savings from every Gemini delegation.
+Captures Gemini usage, Claude pipeline usage and estimated avoided Claude cost.
 Uses the stats block returned by every --output-format json call.
 
-Storage: memory/metrics.db (SQLite, append-only)
+Storage: memory/metrics.db (SQLite)
 Called:  automatically by gemini_runner.run_gemini() after every successful call
 MCP:     cost_report() tool exposed via mcp_server/server.py
 """
-import sqlite3
-import os
 import json
+import os
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+
+from orchestrator.claude_usage import Usage
 
 PROJECT_ROOT = Path(os.environ.get(
     "NAZIR_PROJECT_ROOT",
@@ -59,6 +60,22 @@ def _db() -> sqlite3.Connection:
             session_id          TEXT
         )
     """)
+    measured_columns = (
+        ("pipeline_id", "TEXT"),
+        ("claude_input_tokens", "INTEGER NOT NULL DEFAULT 0"),
+        ("claude_output_tokens", "INTEGER NOT NULL DEFAULT 0"),
+        ("claude_cache_read_tokens", "INTEGER NOT NULL DEFAULT 0"),
+        ("claude_cache_creation_tokens", "INTEGER NOT NULL DEFAULT 0"),
+        ("claude_measured_at", "TEXT"),
+    )
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(delegations)")}
+    if any(name not in columns for name, _ in measured_columns):
+        # Recheck after acquiring the write lock in case another process migrated first.
+        conn.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(delegations)")}
+        for name, definition in measured_columns:
+            if name not in columns:
+                conn.execute(f"ALTER TABLE delegations ADD COLUMN {name} {definition}")
     conn.execute("""
         CREATE TABLE IF NOT EXISTS daily_summary (
             date            TEXT PRIMARY KEY,
@@ -129,9 +146,11 @@ def estimate_savings(
 
 def record(
     stats: dict,
-    task_name: Optional[str] = None,
-    prompt: Optional[str] = None,
-    session_id: Optional[str] = None,
+    task_name: str | None = None,
+    prompt: str | None = None,
+    session_id: str | None = None,
+    *,
+    pipeline_id: str | None = None,
 ) -> float:
     """
     Record one delegation event.
@@ -154,14 +173,14 @@ def record(
                 gemini_input_tokens, gemini_output_tokens, gemini_cached_tokens,
                 gemini_total_tokens, gemini_models, latency_ms,
                 claude_avoided_input, claude_avoided_output,
-                dollars_saved, session_id
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                dollars_saved, session_id, pipeline_id
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
             ts, task_name, (prompt or "")[:120],
             parsed["input_tokens"], parsed["output_tokens"],
             parsed["cached_tokens"], parsed["total_tokens"],
             json.dumps(parsed["models"]), parsed["latency_ms"],
-            avoided_in, avoided_out, dollars, session_id,
+            avoided_in, avoided_out, dollars, session_id, pipeline_id,
         ))
 
         # Upsert daily summary
@@ -182,26 +201,52 @@ def record(
     return dollars
 
 
+def attach_claude_usage(pipeline_id: str, usage: Usage) -> None:
+    """Store pipeline-wide Claude counts once, and mark all its Gemini rows as paired."""
+    conn = _db()
+    try:
+        with conn:
+            conn.execute("""
+                UPDATE delegations
+                SET claude_measured_at = (
+                    SELECT MIN(timestamp) FROM delegations WHERE pipeline_id = :pipeline
+                ),
+                    claude_input_tokens = CASE WHEN delegations.id = first.id THEN :input ELSE 0 END,
+                    claude_output_tokens = CASE WHEN delegations.id = first.id THEN :output ELSE 0 END,
+                    claude_cache_read_tokens = CASE WHEN delegations.id = first.id THEN :cache_read ELSE 0 END,
+                    claude_cache_creation_tokens = CASE WHEN delegations.id = first.id THEN :cache_write ELSE 0 END
+                FROM (SELECT MIN(id) AS id FROM delegations WHERE pipeline_id = :pipeline) AS first
+                WHERE pipeline_id = :pipeline
+            """, {
+                "pipeline": pipeline_id, "input": usage.input_tokens, "output": usage.output_tokens,
+                "cache_read": usage.cache_read_input_tokens, "cache_write": usage.cache_creation_input_tokens,
+            })
+    finally:
+        conn.close()
+
+
 def cost_report(period: str = "week") -> dict:
     """
-    Return a summary of token savings for the given period.
+    Return measured usage and estimated avoided Claude cost for the period.
     period: "today" | "week" | "month" | "all"
     """
     conn = _db()
     try:
+        conn.execute("BEGIN")  # Keep totals and paired usage on the same read snapshot.
+        args: tuple[str, ...]
         # Date filter
         if period == "today":
-            cutoff = datetime.now().strftime("%Y-%m-%d")
+            cutoff = datetime.now(timezone.utc).strftime("%Y-%m-%d")
             where = "WHERE date(timestamp) >= ?"
             args = (cutoff,)
         elif period == "week":
             from datetime import timedelta
-            cutoff = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
             where = "WHERE date(timestamp) >= ?"
             args = (cutoff,)
         elif period == "month":
             from datetime import timedelta
-            cutoff = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
             where = "WHERE date(timestamp) >= ?"
             args = (cutoff,)
         else:  # all
@@ -236,7 +281,25 @@ def cost_report(period: str = "week") -> dict:
             LIMIT 5
         """, args).fetchall()
 
+        measured_filter = "WHERE claude_measured_at IS NOT NULL"
+        if args:
+            measured_filter += " AND date(claude_measured_at) >= ?"
+        measured = conn.execute(f"""
+            SELECT COUNT(*) AS paired,
+                   COALESCE(SUM(gemini_total_tokens), 0) AS gemini,
+                   COALESCE(SUM(claude_input_tokens + claude_output_tokens
+                                + claude_cache_read_tokens + claude_cache_creation_tokens), 0) AS claude
+            FROM delegations
+            {measured_filter}
+        """, args).fetchone()
+        claude = measured["claude"] if measured["paired"] else None
+        paired_gemini = measured["gemini"]
+        denominator = paired_gemini + (claude or 0)
         return {
+            "claude_tokens": claude,
+            "paired_gemini_tokens": paired_gemini,
+            "delegation_ratio": paired_gemini / denominator if denominator else None,
+            "measured_claude_spend_change_usd": None,
             "period":             period,
             "delegations":        row["delegations"],
             "gemini_tokens":      row["gemini_tokens"],
@@ -251,7 +314,9 @@ def cost_report(period: str = "week") -> dict:
                  "saved": round(r["saved"], 4)}
                 for r in top
             ],
-            "pricing_model":      f"Claude Sonnet ${AVOIDED_COST_INPUT_PER_MTOK}/${ AVOIDED_COST_OUTPUT_PER_MTOK} per MTok in/out",
+            "pricing_model": (
+                f"Claude Sonnet ${AVOIDED_COST_INPUT_PER_MTOK}/${AVOIDED_COST_OUTPUT_PER_MTOK} per MTok in/out"
+            ),
         }
     finally:
         conn.close()
@@ -260,17 +325,23 @@ def cost_report(period: str = "week") -> dict:
 def format_report(report: dict) -> str:
     """Human-readable cost report for MCP tool output."""
     d = report
+    ratio = d["delegation_ratio"]
+    claude = d["claude_tokens"]
     lines = [
         f"Nazir Cost Report — {d['period']}",
         f"{'─' * 40}",
         f"Delegations:          {d['delegations']}",
         f"Gemini tokens used:   {d['gemini_tokens']:,}",
+        "Measured Claude tokens: " + (f"{claude:,}" if claude is not None else "unavailable"),
+        f"Gemini tokens in measured runs: {d['paired_gemini_tokens']:,}",
+        "Delegation ratio: " + (f"{ratio:.1%}" if ratio is not None else "unavailable"),
+        "Measured Claude spend change: unavailable (requires a comparable Claude-only spend baseline)",
         f"Estimated Claude tokens avoided: {d['claude_tokens_avoided']:,}",
         f"Estimated avoided Claude cost (excludes Gemini cost): ${d['dollars_saved']:.4f}",
         f"Avg latency:          {d['avg_latency_ms']}ms",
     ]
     if d["top_tasks"]:
-        lines.append(f"\nTop tasks by estimated avoided cost:")
+        lines.append("\nTop tasks by estimated avoided cost:")
         for t in d["top_tasks"]:
             lines.append(f"  {t['task']:<30} {t['calls']}x  ${t['saved']:.4f}")
     lines.append(f"\n{d['pricing_model']}")

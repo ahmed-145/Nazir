@@ -1,14 +1,16 @@
 import sys
+
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent.parent.parent))
 
-import subprocess
 import shutil
+import subprocess
 from pathlib import Path
+
+from mcp_server.config import MAX_OUTPUT_BYTES, PROJECT_ROOT
 from security.validate_path import validate_path
-from mcp_server.config import PROJECT_ROOT, MAX_OUTPUT_BYTES
 
 
-def search_in_files(pattern: str, path: str = ".", file_glob: str = None) -> str:
+def search_in_files(pattern: str, path: str = ".", file_glob: str | None = None) -> str:
     """
     Search for a pattern using ripgrep (rg). Falls back to grep if rg unavailable.
     Returns matching lines with file:line context.

@@ -1,14 +1,16 @@
-from pathlib import Path
 import sys
+from pathlib import Path
+
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent.parent.parent))
 
-import subprocess
 import shutil
+import subprocess
+
+from mcp_server.config import MAX_OUTPUT_BYTES, PROJECT_ROOT, TEST_COMMAND
 from security.validate_path import validate_path
-from mcp_server.config import PROJECT_ROOT, TEST_COMMAND, MAX_OUTPUT_BYTES
 
 
-def run_python(script_path: str, args: list[str] = None) -> str:
+def run_python(script_path: str, args: list[str] | None = None) -> str:
     """Run system Python with a read-only project and private namespaces."""
     resolved = validate_path(script_path)
     sandbox = shutil.which("bwrap", path="/usr/bin:/bin")

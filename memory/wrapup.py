@@ -33,12 +33,12 @@ SESSIONS_FILE   = PROJECT_ROOT / "memory" / "gemini_sessions.json"
 
 def write_checkpoint(
     task: str,
-    completed: list[str] = None,
-    pending: list[str] = None,
-    decisions: list[str] = None,
-    files_modified: list[str] = None,
-    blockers: list[str] = None,
-    gemini_sessions: dict = None,
+    completed: list[str] | None = None,
+    pending: list[str] | None = None,
+    decisions: list[str] | None = None,
+    files_modified: list[str] | None = None,
+    blockers: list[str] | None = None,
+    gemini_sessions: dict | None = None,
 ) -> str:
     """
     Write a context checkpoint to memory/last_checkpoint.md and archive it.
@@ -127,7 +127,7 @@ def quick_wrapup(task: str = "") -> str:
             sections = existing_text.split("## ")
             for s in sections:
                 if s.startswith("Pending"):
-                    lines = [l.lstrip("- ").strip() for l in s.splitlines()[1:] if l.strip().startswith("-")]
+                    lines = [line.lstrip("- ").strip() for line in s.splitlines()[1:] if line.strip().startswith("-")]
                     existing["pending"] = lines
                     break
 

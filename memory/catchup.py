@@ -48,21 +48,19 @@ def restore() -> str:
         lines.append("Read CLAUDE.md for project context.")
 
     # 2. Restore Gemini sessions
-    sessions_restored = 0
     if SESSIONS_FILE.exists():
         try:
             sessions = json.loads(SESSIONS_FILE.read_text())
             if sessions:
                 try:
-                    from orchestrator.gemini_runner import ACTIVE_SESSIONS, load_sessions
+                    from orchestrator.gemini_runner import load_sessions
                     load_sessions(SESSIONS_FILE)
-                    sessions_restored = len(sessions)
                     lines.append(
-                        f"\n## Sessions Restored\n"
+                        "\n## Sessions Restored\n"
                         + "\n".join(f"- {k}: {v[:8]}..." for k, v in sessions.items())
                     )
                 except ImportError:
-                    lines.append(f"\n## Sessions (not loaded — gemini_runner unavailable)")
+                    lines.append("\n## Sessions (not loaded — gemini_runner unavailable)")
         except json.JSONDecodeError:
             lines.append("\n## Sessions: gemini_sessions.json is corrupt")
 

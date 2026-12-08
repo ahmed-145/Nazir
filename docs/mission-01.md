@@ -154,6 +154,25 @@ command text and execution output could overlap.
 | Iterations 2-3 | Gemini CLI rate limit / exit after long first call | Medium |
 | Human assist needed | 1 test spec fix, ~2 min | Low |
 
+## Pre-flight replay
+
+The pre-flight was replayed with the current `SubagentOrchestrator` and real
+`TesterAgent` against archived shell implementations. The original test file was
+first committed after the correction. The replay restored the original
+`"SHOULD_NOT_APPEAR" not in out` assertion from the failure log to that committed suite.
+The coder was a probe that counted invocations without contacting Gemini or editing files.
+
+| Acceptance check | Archived implementation | Passed | Exit | Coder calls |
+|---|---|---:|---:|---:|
+| Reconstructed original | Before `dry_run` (`04cf717`) | 2/7 | 1 | 1 |
+| Reconstructed original | With `dry_run` (`7bf6864`) | 6/7 | 1 | 1 |
+| Committed correction (`0380532`) | With `dry_run` (`7bf6864`) | 7/7 | 0 | 0 |
+
+The corrected check on the implemented revision returned `spec_invalid`. The
+original check failed on both revisions. Pre-flight catches an acceptance
+command that already passes before coding. Mission 01 also shows why acceptance
+checks need to pass on a known-good implementation.
+
 ## Verdict
 
 Nazir can implement self-contained, well-specified features without intervention.

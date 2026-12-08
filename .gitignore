@@ -51,3 +51,8 @@ memory/metrics.db
 
 dashboard/exports/
 *.svg
+
+# Local coverage and SQLite sidecars
+.coverage
+memory/metrics.db-shm
+memory/metrics.db-wal

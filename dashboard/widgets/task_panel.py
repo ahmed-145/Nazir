@@ -1,7 +1,7 @@
-from textual.widget import Widget
 from textual.app import ComposeResult
-from textual.widgets import Static
 from textual.containers import ScrollableContainer
+from textual.widget import Widget
+from textual.widgets import Static
 
 
 class TaskPanel(Widget):

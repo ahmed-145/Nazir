@@ -61,7 +61,7 @@ If that number is real, visible, and growing, Nazir is succeeding.
 | Memory | Filesystem checkpoints + SQLite metrics (Phase 6) |
 | Visibility | Terminal dashboard (Phase 7) |
 | Remote | Tailscale + FastAPI (optional, Phase 10) |
-| Security | AppArmor + validate_path + blocklist + Gemini policy TOML |
+| Security | AppArmor + validate_path + MCP shell allowlist + Gemini policy TOML |
 | Persistence | systemd `--user` services + heartbeat daemon |
 
 ---
@@ -144,7 +144,7 @@ The key innovation: Claude's context window stays clean for reasoning. Gemini ha
 | Claude Code CLI | Orchestrator brain | `--dangerously-skip-permissions` in daemon mode |
 | Gemini CLI | Execution backend | `--yolo`, `--resume`, `GEMINI_API_KEY`, `--allowed-mcp-server-names none` |
 | DesktopCommanderMCP v0.2.41 | Terminal, file ops | Stdio transport, AppArmor hardened |
-| nazir-tools (Python MCP) | 18 project-specific tools | Path validation, blocklist enforced |
+| nazir-tools (Python MCP) | 18 project-specific tools | Path validation, shell allowlist enforced |
 | heartbeat daemon | Cognitive loop detection | 5-min stale → git stash → RECOVERY MODE → restart |
 | systemd `--user` services | Persistence | `claude-agent` + `heartbeat`, linger enabled |
 | wrapup/catchup | Context management | PreCompact + Stop hooks auto-fire wrapup |
@@ -347,7 +347,6 @@ nazir/
     apparmor/
       nazir-desktop-cmd   ← Named AppArmor profile (not /usr/bin/node)
     validate_path.py      ← PROJECT_ROOT enforcement, symlink-safe
-    blocklist.py          ← Blocks rm -rf, all sudo, fork bombs
 
   systemd/
     claude-agent.service  ← systemd --user unit
@@ -413,7 +412,7 @@ Repo initialized. Gemini CLI confirmed headless `--yolo` with API key auth. `.ge
 
 18 tools across shell, files, git, search, code, memory (Phase 5 adds 3 more).
 
-Security: `validate_path.py` (PROJECT_ROOT enforcement, symlink-safe) + `blocklist.py` (blocks all `sudo`, `rm -rf`, fork bombs).
+Security: `validate_path.py` (PROJECT_ROOT enforcement, symlink-safe) + the `run_command` allowlist (literal `echo`, bare `pwd`, bare `ls`).
 
 **Test result:** 18/18 security + tool tests pass.
 
@@ -729,7 +728,7 @@ tail -f logs/agent.log   # watch it work
 
 ```
 1. validate_path.py       — PROJECT_ROOT enforcement, symlink-safe resolve
-2. blocklist.py           — blocks rm -rf, all sudo, fork bombs, disk wipes
+2. MCP run_command allowlist — literal echo, bare pwd, bare ls
 3. AppArmor named profile — OS-level for Node process (not /usr/bin/node)
 4. Gemini CLI policy TOML — allowlist safe commands, block curl/wget/sudo
 5. GEMINI_TELEMETRY=false — no code exfiltration to Google
@@ -744,7 +743,7 @@ tail -f logs/agent.log   # watch it work
 | Threat | Likelihood | Mitigation |
 |---|---|---|
 | Prompt injection via malicious file | Medium | Gemini policy TOML blocks curl/wget; Claude validates before acting |
-| Agent deletes wrong files | Low-Med | validate_path + AppArmor + blocklist |
+| Agent deletes wrong files | Low-Med | validate_path + AppArmor + MCP shell allowlist |
 | API key in git | Low | pre-commit hook catches `AIza...` + `sk-ant` patterns |
 | MCP ecosystem RCE (Apr 2026) | Active | AppArmor profile, stdio transport only |
 | Gemini --yolo weaponized | Medium | Policy TOML allowlist + telemetry off |

@@ -4,11 +4,10 @@ Nazir — Full Integration Test Suite
 Tests every completed phase end-to-end.
 Run: python3 test_all_phases.py
 """
-import os
-import sys
 import json
-import time
+import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -80,18 +79,17 @@ header("Phase 2 — nazir-tools MCP Server")
 # Import security modules
 try:
     from security.validate_path import validate_path
-    from security.blocklist import check_command
     ok("security modules import OK")
 except ImportError as e:
     fail("security module import failed", str(e))
 
 # Import MCP tools
 try:
-    from mcp_server.tools.shell import safe_run_command, ping_heartbeat
-    from mcp_server.tools.files import safe_read_file, safe_write_file, list_dir
-    from mcp_server.tools.git import git_status, git_diff, git_log
-    from mcp_server.tools.search import search_in_files, find_files
     from mcp_server.tools.code import lint_file
+    from mcp_server.tools.files import list_dir, safe_read_file, safe_write_file
+    from mcp_server.tools.git import git_diff, git_log, git_status
+    from mcp_server.tools.search import find_files, search_in_files
+    from mcp_server.tools.shell import ping_heartbeat, safe_run_command
     ok("all MCP tool modules import OK")
 except ImportError as e:
     fail("MCP tool import failed", str(e))
@@ -106,19 +104,6 @@ expect_block("validate_path: /etc/passwd blocked",
 
 expect_block("validate_path: traversal ../../.ssh blocked",
     lambda: validate_path("memory/../../.ssh/id_rsa"))
-
-# blocklist
-expect_block("blocklist: rm -rf / blocked",
-    lambda: check_command("rm -rf /"))
-
-expect_block("blocklist: sudo cat blocked",
-    lambda: check_command("sudo cat /etc/shadow"))
-
-expect_block("blocklist: fork bomb blocked",
-    lambda: check_command(":(){:|:&};:"))
-
-expect_pass("blocklist: git status allowed",
-    lambda: (check_command("git status"), "allowed"))
 
 # safe_run_command
 expect_pass("safe_run_command: echo",
@@ -181,12 +166,16 @@ header("Phase 3 — Gemini CLI Orchestration")
 
 try:
     from orchestrator.gemini_runner import (
-        run_gemini, run_gemini_with_usage, ACTIVE_SESSIONS, save_sessions, load_sessions, check_quota, _gemini_env
+        ACTIVE_SESSIONS,
+        _gemini_env,
+        check_quota,
+        load_sessions,
+        run_gemini,
+        run_gemini_with_usage,
+        save_sessions,
     )
-    from orchestrator.quota_monitor import parse_stats, should_use_gemini, save_stats
-    from orchestrator.task_queue import (
-        write_task, mark_done, has_task, tail_log, read_current_task
-    )
+    from orchestrator.quota_monitor import parse_stats, save_stats, should_use_gemini
+    from orchestrator.task_queue import has_task, mark_done, read_current_task, tail_log, write_task
     ok("orchestrator modules import OK")
 except ImportError as e:
     fail("orchestrator import failed", str(e))
@@ -200,6 +189,7 @@ else:
 
 # Check --allowed-mcp-server-names none is in cmd
 import inspect
+
 src = inspect.getsource(run_gemini_with_usage)
 if "--allowed-mcp-server-names" in src and "none" in src:
     ok("--allowed-mcp-server-names none in run_gemini (fast subprocess)")
@@ -246,9 +236,9 @@ else:
 
 # Heartbeat daemon modules import
 try:
-    from heartbeat.daemon import log, heartbeat_age, restart_agent, pause_agent
-    from heartbeat.rollback import stash_partial_work, write_recovery_task
+    from heartbeat.daemon import heartbeat_age, log, pause_agent, restart_agent
     from heartbeat.notify import notify
+    from heartbeat.rollback import stash_partial_work, write_recovery_task
     ok("heartbeat modules import OK")
 except ImportError as e:
     fail("heartbeat module import failed", str(e))
@@ -260,12 +250,16 @@ header("Phase 5 — Context Management")
 
 # ── 5.1 Module imports ───────────────────────────────────────────────────────
 try:
-    from memory.wrapup import write_checkpoint, quick_wrapup
     from memory.catchup import restore, summary
     from memory.updater import (
-        full_update, prepend_decision, update_section,
-        update_architecture, update_known_issues, _replace_section,
+        _replace_section,
+        full_update,
+        prepend_decision,
+        update_architecture,
+        update_known_issues,
+        update_section,
     )
+    from memory.wrapup import quick_wrapup, write_checkpoint
     ok("Phase 5 modules import OK (wrapup, catchup, updater)")
 except ImportError as e:
     fail("Phase 5 module import failed", str(e))
@@ -538,11 +532,19 @@ header("Phase 6 — Metrics & Cost Engine")
 # ── 6.1 Module import ────────────────────────────────────────────────────────
 try:
     from orchestrator.metrics import (
-        record, record_delegation, parse_stats, estimate_savings,
-        cost_report, format_report, cost_governor, lifetime_report,
-        db_row_count, schema_columns,
-        CLAUDE_SONNET_INPUT_PER_MTOK, CLAUDE_SONNET_OUTPUT_PER_MTOK,
+        CLAUDE_SONNET_INPUT_PER_MTOK,
+        CLAUDE_SONNET_OUTPUT_PER_MTOK,
         DB_PATH,
+        cost_governor,
+        cost_report,
+        db_row_count,
+        estimate_savings,
+        format_report,
+        lifetime_report,
+        parse_stats,
+        record,
+        record_delegation,
+        schema_columns,
     )
     ok("metrics.py imports OK")
 except ImportError as e:
@@ -704,6 +706,7 @@ except Exception as e:
 # ── 6.12 gemini_runner wired to metrics ──────────────────────────────────────
 try:
     import inspect
+
     import orchestrator.gemini_runner as gr
     src = inspect.getsource(gr.run_gemini_with_usage)
     assert "metrics" in src and "record" in src
@@ -788,13 +791,20 @@ for _f in (
 # ── 7.2 data.py: all functions importable and return correct types ────────────
 try:
     from dashboard.data import (
-        heartbeat_age, heartbeat_label, heartbeat_ok,
-        service_status, agent_status,
-        active_sessions, session_count,
-        current_task_text, is_agent_busy,
-        recent_tasks, recent_tasks_formatted,
-        cost_summary, delegation_ratio,
+        active_sessions,
+        agent_status,
+        cost_summary,
+        current_task_text,
+        delegation_ratio,
         full_snapshot,
+        heartbeat_age,
+        heartbeat_label,
+        heartbeat_ok,
+        is_agent_busy,
+        recent_tasks,
+        recent_tasks_formatted,
+        service_status,
+        session_count,
     )
     ok("dashboard.data: all functions importable")
 except ImportError as e:
@@ -900,18 +910,18 @@ except Exception as e:
 
 # ── 7.3 widget imports ────────────────────────────────────────────────────────
 try:
-    from dashboard.widgets.status_bar   import StatusBar
-    from dashboard.widgets.task_panel   import TaskPanel
-    from dashboard.widgets.cost_panel   import CostPanel
-    from dashboard.widgets.token_meter  import TokenMeter
+    from dashboard.widgets.cost_panel import CostPanel
     from dashboard.widgets.session_panel import SessionPanel
+    from dashboard.widgets.status_bar import StatusBar
+    from dashboard.widgets.task_panel import TaskPanel
+    from dashboard.widgets.token_meter import TokenMeter
     ok("dashboard widgets: all 5 import OK")
 except ImportError as e:
     fail("widget import failed", str(e))
 
 # ── 7.4 NazirDashboard imports and instantiates ───────────────────────────────
 try:
-    from dashboard.app import NazirDashboard, REFRESH_INTERVAL
+    from dashboard.app import REFRESH_INTERVAL, NazirDashboard
     app = NazirDashboard()
     assert REFRESH_INTERVAL == 2.0, f"REFRESH_INTERVAL={REFRESH_INTERVAL} (expected 2.0)"
     ok("NazirDashboard instantiates, REFRESH_INTERVAL=2.0s")
@@ -928,11 +938,11 @@ try:
         async with app.run_test(headless=True, size=(120, 40)) as pilot:
             await pilot.pause(0.3)
             # Verify all 5 widgets are mounted
-            sb = app.query_one("StatusBar")
-            tp = app.query_one("TaskPanel")
+            app.query_one("StatusBar")
+            app.query_one("TaskPanel")
             cp = app.query_one("CostPanel")
-            tm = app.query_one("TokenMeter")
-            sp = app.query_one("SessionPanel")
+            app.query_one("TokenMeter")
+            app.query_one("SessionPanel")
             # Verify $ counter widget has correct class
             assert cp.__class__.__name__ == "CostPanel"
             # Verify the cost_panel's lifetime-value was updated (content attr)
@@ -1038,10 +1048,19 @@ header("Phase 8 — Specialized Subagents")
 # ── 8.1 Module imports ────────────────────────────────────────────────────────
 try:
     from orchestrator.agents import (
-        AgentResult, PipelineResult, AgentError,
-        PlannerAgent, CoderAgent, TesterAgent, ReviewerAgent,
-        SubagentOrchestrator, run_agent, pipeline_summary,
-        _extract_json, DEFAULT_MAX_ITERATIONS, DEFAULT_TEST_COMMAND,
+        DEFAULT_MAX_ITERATIONS,
+        DEFAULT_TEST_COMMAND,
+        AgentError,
+        AgentResult,
+        CoderAgent,
+        PipelineResult,
+        PlannerAgent,
+        ReviewerAgent,
+        SubagentOrchestrator,
+        TesterAgent,
+        _extract_json,
+        pipeline_summary,
+        run_agent,
     )
     ok("orchestrator.agents: all symbols importable")
 except ImportError as e:
@@ -1176,6 +1195,8 @@ try:
     class _StubTesterPass:
         def __init__(self, test_command=None): pass
         def run(self, task, context=None):
+            if context.get("preflight"):
+                return AgentResult("tester", False, "baseline failure", {"returncode": 1})
             return AgentResult("tester", True, "100% pass",
                                {"passed": True, "feedback": "", "returncode": 0}, 0, "", 0.1)
 
@@ -1206,6 +1227,8 @@ try:
     class _StubTesterPassOn2:
         def __init__(self, test_command=None): self.calls = 0
         def run(self, task, context=None):
+            if context.get("preflight"):
+                return AgentResult("tester", False, "baseline failure", {"returncode": 1})
             self.calls += 1
             success = self.calls >= 2
             return AgentResult("tester", success, "out",
@@ -1287,7 +1310,8 @@ except Exception as e:
 
 # ── 8.16 run_agent() helper: validates role name ──────────────────────────────
 try:
-    from orchestrator.agents import AgentError as _AE, run_agent as _ra
+    from orchestrator.agents import AgentError as _AE
+    from orchestrator.agents import run_agent as _ra
     try:
         _ra("invalid_role", "task")
         fail("run_agent: should raise AgentError for bad role")
@@ -1398,8 +1422,9 @@ else:
 
 # ── 9.3 The feature works: safe_run_command has dry_run parameter ─────────────
 try:
-    from mcp_server.tools.shell import safe_run_command
     import inspect as _inspect
+
+    from mcp_server.tools.shell import safe_run_command
     _sig = _inspect.signature(safe_run_command)
     assert "dry_run" in _sig.parameters, \
         f"dry_run not in signature: {list(_sig.parameters)}"
@@ -1412,15 +1437,15 @@ except AssertionError as e:
 except Exception as e:
     fail("safe_run_command import failed", str(e)[:80])
 
-# ── 9.5 dry_run=True: blocklist still enforced ────────────────────────────────
+# ── 9.5 dry_run=True: allowlist still enforced ────────────────────────────────
 try:
     try:
         safe_run_command("rm -rf /", dry_run=True)
-        fail("blocklist not enforced in dry_run mode")
+        fail("allowlist not enforced in dry_run mode")
     except PermissionError:
-        ok("dry_run=True: blocklist enforced (rm -rf still blocked)")
+        ok("dry_run=True: allowlist enforced (rm -rf still blocked)")
 except Exception as e:
-    fail("blocklist enforcement check failed", str(e)[:80])
+    fail("allowlist enforcement check failed", str(e)[:80])
 
 # ── 9.6 dry_run=False: backward compatible ────────────────────────────────────
 try:

@@ -1,5 +1,5 @@
-from textual.widget import Widget
 from textual.app import ComposeResult
+from textual.widget import Widget
 from textual.widgets import Static
 
 
@@ -36,7 +36,7 @@ class TokenMeter(Widget):
     """
 
     def compose(self) -> ComposeResult:
-        yield Static("Token Meter — lifetime", id="meter-title")
+        yield Static("Token Meter — measured runs", id="meter-title")
         yield Static("Claude usage unavailable", id="claude-line")
         yield Static("Gemini:  0 tokens  (analysis + codegen)", id="gemini-line")
         yield Static("Delegation ratio unavailable", id="ratio-label")
@@ -52,8 +52,9 @@ class TokenMeter(Widget):
         )
         self.query_one("#gemini-line", Static).update(
             f"[cyan]Gemini:[/cyan]  {gemini_tokens:>10,} tokens  "
-            f"(analysis + codegen)"
+            "(analysis + codegen)"
         )
         self.query_one("#ratio-label", Static).update(
-            "Delegation ratio unavailable" if ratio_pct is None else f"Delegation ratio: [bold]{ratio_pct:.1f}%[/bold] routed to Gemini"
+            "Delegation ratio unavailable" if ratio_pct is None
+            else f"Delegation ratio: [bold]{ratio_pct:.1f}%[/bold] routed to Gemini"
         )

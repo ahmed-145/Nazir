@@ -10,7 +10,6 @@ import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
 
 PROJECT_ROOT = Path(os.environ.get(
     "NAZIR_PROJECT_ROOT",
@@ -26,7 +25,7 @@ CHECKPOINT_FILE = PROJECT_ROOT / "memory" / "last_checkpoint.md"
 
 # ── Heartbeat ─────────────────────────────────────────────────────────────────
 
-def heartbeat_age() -> Optional[int]:
+def heartbeat_age() -> int | None:
     """Seconds since /tmp/nazir-heartbeat was last touched. None if file missing."""
     if not HEARTBEAT_FILE.exists():
         return None
@@ -177,6 +176,9 @@ def cost_summary() -> dict:
             "lifetime_delegations":   all_["delegations"],
             "lifetime_dollars":       all_["dollars_saved"],
             "lifetime_gemini_tokens": all_["gemini_tokens"],
+            "lifetime_claude_tokens": all_["claude_tokens"],
+            "paired_gemini_tokens": all_["paired_gemini_tokens"],
+            "delegation_ratio": all_["delegation_ratio"],
             "lifetime_claude_avoided":all_["claude_tokens_avoided"],
             "avg_latency_ms":         all_["avg_latency_ms"],
             "top_tasks":              all_["top_tasks"],
@@ -187,12 +189,21 @@ def cost_summary() -> dict:
             "lifetime_delegations": 0, "lifetime_dollars": 0.0,
             "lifetime_gemini_tokens": 0, "lifetime_claude_avoided": 0,
             "avg_latency_ms": 0, "top_tasks": [],
+            "lifetime_claude_tokens": None, "paired_gemini_tokens": 0, "delegation_ratio": None,
         }
 
 
-def delegation_ratio(actual_claude_tokens: int | None = None) -> tuple[int | None, int, float | None]:
-    """Gemini share of measured lifetime tokens. Claude usage is currently unavailable."""
-    gemini = cost_summary()["lifetime_gemini_tokens"]
+def delegation_ratio(
+    actual_claude_tokens: int | None = None, *, costs: dict | None = None,
+) -> tuple[int | None, int, float | None]:
+    """Gemini share of lifetime usage for pipeline runs with both measurements."""
+    if costs is None:
+        costs = cost_summary()
+    if actual_claude_tokens is None:
+        ratio = costs["delegation_ratio"]
+        gemini = costs["paired_gemini_tokens"] if ratio is not None else costs["lifetime_gemini_tokens"]
+        return costs["lifetime_claude_tokens"], gemini, None if ratio is None else 100 * ratio
+    gemini = costs["lifetime_gemini_tokens"]
     total = None if actual_claude_tokens is None else gemini + actual_claude_tokens
     return actual_claude_tokens, gemini, (100 * gemini / total if total else None)
 

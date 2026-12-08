@@ -90,4 +90,4 @@ def tail_log(n: int = 10) -> list[dict]:
     if not TASK_LOG_FILE.exists():
         return []
     lines = TASK_LOG_FILE.read_text().strip().splitlines()
-    return [json.loads(l) for l in lines[-n:] if l.strip()]
+    return [json.loads(line) for line in lines[-n:] if line.strip()]

@@ -16,15 +16,12 @@ Requirements:
     - No network calls beyond what the CLIs make themselves
 """
 
-import subprocess
 import json
 import os
-import sys
-import time
-import tempfile
 import shutil
-from pathlib import Path
+import subprocess
 from datetime import datetime
+from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).parent
 RESULTS_FILE = PROJECT_ROOT / "memory" / "probe_results.json"
@@ -212,7 +209,7 @@ else:
             latest = max(jsonl_files, key=lambda f: f.stat().st_mtime)
             results["gemini_latest_session_file"] = str(latest)
             results["gemini_latest_session_uuid"] = latest.stem
-            ok(f"Latest session UUID (from filesystem)", latest.stem)
+            ok("Latest session UUID (from filesystem)", latest.stem)
         else:
             warn("No .jsonl session files found yet (may appear after first real session)")
     else:
@@ -463,7 +460,7 @@ else:
     elif rc == 0:
         warn("claude -p returned 0 but didn't write the file (may have refused or misunderstood)")
     else:
-        fail(f"claude -p headless failed", f"rc={rc} stderr={stderr[:120]}")
+        fail("claude -p headless failed", f"rc={rc} stderr={stderr[:120]}")
 
     # 6.2 Check for the SIGTERM bug on longer runs (heuristic — just time it)
     print("  Timing a 20-second idle to check for premature SIGTERM...")
@@ -477,9 +474,9 @@ else:
     if survived:
         ok("claude -p survives a ~20s task (no premature SIGTERM observed)")
     else:
-        fail(f"claude -p died on longer task", f"rc={rc} (known bug #29642)")
+        fail("claude -p died on longer task", f"rc={rc} (known bug #29642)")
         print(f"       {YELLOW}Use tmux or screen rather than systemd for daemon mode{RESET}")
-        print(f"       Issue: https://github.com/anthropics/claude-code/issues/29642")
+        print("       Issue: https://github.com/anthropics/claude-code/issues/29642")
 
 
 # ─────────────────────────────────────────────────────────────
@@ -495,7 +492,7 @@ if project_root_env:
 else:
     warn("NAZIR_PROJECT_ROOT not set")
     print(f"       Add to ~/.bashrc: export NAZIR_PROJECT_ROOT='{PROJECT_ROOT}'")
-    print(f"       This will fix every hardcoded path in systemd units and daemon code.")
+    print("       This will fix every hardcoded path in systemd units and daemon code.")
 
 # 7.2 .geminiignore
 geminiignore = PROJECT_ROOT / ".geminiignore"
@@ -563,7 +560,7 @@ elif gemini_works:
     results["recommendation"] = "gemini_cli_only"
     if not session_id_available:
         print(f"  {YELLOW}WARNING: Session resume may be unreliable (see #14435).{RESET}")
-        print(f"  Workaround: scrape UUID from ~/.gemini/sessions/ filesystem after each call.")
+        print("  Workaround: scrape UUID from ~/.gemini/sessions/ filesystem after each call.")
 elif ag_works:
     print(f"  {BOLD}Use Antigravity 2.0 CLI as primary backend. Gemini CLI unavailable.{RESET}")
     results["recommendation"] = "antigravity_cli_only"
@@ -586,13 +583,13 @@ ok(f"JSON results → {RESULTS_FILE}")
 
 # Build markdown report
 lines = [
-    f"# Phase 0.5 Probe Report",
+    "# Phase 0.5 Probe Report",
     f"Generated: {results['probe_timestamp']}",
-    f"",
-    f"## Summary",
-    f"",
-    f"| Check | Result |",
-    f"|---|---|",
+    "",
+    "## Summary",
+    "",
+    "| Check | Result |",
+    "|---|---|",
     f"| GOOGLE_API_KEY set | {'✅' if results.get('google_api_key_set') else '❌'} |",
     f"| gemini CLI available | {'✅' if results.get('gemini_cli_available') else '❌'} |",
     f"| gemini headless -p | {'✅' if results.get('gemini_headless_basic', {}).get('passed') else '❌'} |",
@@ -610,13 +607,13 @@ lines = [
     f"| .geminiignore exists | {'✅' if results.get('.geminiignore_exists') else '❌ CRITICAL'} |",
     f"| NAZIR_PROJECT_ROOT set | {'✅' if results.get('NAZIR_PROJECT_ROOT_set') else '❌ set this now'} |",
     f"| cgcone available | {'✅' if results.get('cgcone_available') else '⚠️ install'} |",
-    f"",
-    f"## Recommendation",
-    f"",
+    "",
+    "## Recommendation",
+    "",
     f"**Backend:** {results.get('recommendation', 'unknown')}",
-    f"",
-    f"## Raw JSON",
-    f"",
+    "",
+    "## Raw JSON",
+    "",
     f"See `{RESULTS_FILE}` for full data.",
 ]
 REPORT_FILE.write_text("\n".join(lines))

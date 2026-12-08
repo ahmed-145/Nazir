@@ -2,7 +2,7 @@
 
 **A Linux-native AI agent platform that uses Claude as the orchestrator brain and Gemini CLI as the execution hands.**
 
-Routes large file analysis and bulk code generation to Gemini's 1M-context window — sparing Claude's expensive context for reasoning and decisions — and estimates the avoided Claude cost from every delegation in real time.
+Routes large file analysis and bulk code generation to Gemini's 1M-context window. Nazir measures token usage from both models in pipeline runs with matching Claude Code transcripts.
 
 ---
 
@@ -12,7 +12,9 @@ Run `python -c 'from orchestrator.metrics import cost_report, format_report; pri
 
 Each successful Gemini call contributes one delegation. **Estimated avoided Claude cost** applies the configured Claude input and output rates to Gemini’s measured token counts. Gemini charges and subscription costs are excluded. Historical databases can include duplicate coder entries and test traffic.
 
-The delegation ratio is Gemini tokens divided by the sum of Gemini tokens and actual Claude tokens used over the same period. Claude usage is currently unmeasured, so the dashboard displays the ratio as unavailable.
+Pipeline runs record actual Claude planner and reviewer tokens from their local Claude Code JSONL sessions. The delegation ratio divides measured Gemini tokens by combined Gemini and Claude tokens for runs with both measurements. Claude totals include cache reads and cache creation. Set `NAZIR_CLAUDE_PROJECTS` to override `~/.claude/projects`. Historical and standalone Gemini calls remain in the Gemini total. A measured change in Claude spend requires a comparable Claude-only spend baseline, so the report shows it as unavailable.
+
+The **55.8%** verification result comes from a test fixture with 24 Gemini tokens and 19 Claude tokens. There is no published live delegation ratio or paired Claude-only token delta. Claude Code was signed out when the comparison was attempted. The dollar figure remains an estimate.
 
 ---
 
@@ -60,7 +62,7 @@ Your filesystem
 
 ## Dashboard
 
-The terminal dashboard shows the active task, Gemini usage, estimated avoided Claude cost, heartbeat, and recent sessions.
+The terminal dashboard shows the active task, model token usage, delegation ratio, estimated avoided Claude cost, heartbeat, and recent sessions.
 
 Run: `python3 dashboard/app.py`
 Export snapshot: `python3 dashboard/app.py --export-html`
@@ -70,10 +72,12 @@ Export snapshot: `python3 dashboard/app.py --export-html`
 ## Subagent Pipeline
 
 ```
-plan → [code → test]* → review → commit
+plan → pre-flight → [code → test]* → review → commit
               ↑____________|
            (on failure, max 3 iterations)
 ```
+
+Set `NAZIR_TEST_COMMAND` in the pipeline process environment to use a task-specific acceptance command. A command that passes before coding returns `spec_invalid`. A command the Tester cannot run returns `test_unavailable`.
 
 | Agent | Engine | Responsibility |
 |-------|--------|----------------|
@@ -192,7 +196,6 @@ Nazir/
 
   security/
     validate_path.py    ← PROJECT_ROOT enforcement, symlink-safe
-    blocklist.py        ← Blocks rm -rf, sudo, fork bombs
 
   systemd/
     claude-agent.service
@@ -219,7 +222,7 @@ Nazir/
 | 0 | Foundation — repo, Gemini CLI headless confirmed | ✅ |
 | 0.5 | Assumption probe — 6 PRD bugs caught before coding | ✅ |
 | 1 | DesktopCommanderMCP + AppArmor | ✅ |
-| 2 | Python MCP server — 20 tools, path validation, blocklist | ✅ |
+| 2 | Python MCP server — 20 tools, path validation, shell allowlist | ✅ |
 | 3 | Gemini CLI orchestration — sessions, resume, stats | ✅ |
 | 4 | Heartbeat daemon + systemd `--user` services | ✅ |
 | 5 | Context management — wrapup/catchup hooks, amnesia solved | ✅ |
@@ -249,7 +252,7 @@ The Python MCP `run_script` tool requires Bubblewrap (`sudo apt install bubblewr
 
 1. `validate_path.py` — PROJECT_ROOT enforcement, symlink-safe resolve
 2. The shell MCP tool permits literal `echo` and argument-free `pwd` or `ls`.
-3. AppArmor named profile — OS-level for Node process (not `/usr/bin/node`)
+3. DesktopCommanderMCP can run arbitrary commands. Its dedicated AppArmor profile confines the Node process at the OS level.
 4. Gemini CLI policy TOML — allowlist safe commands, block `curl`/`wget`/`sudo`
 5. `GEMINI_TELEMETRY_ENABLED=false` disables optional telemetry. Gemini still sends prompts and selected context to Google for inference.
 6. `.geminiignore` — prevents MemoryDiscovery quota burn on startup
@@ -263,7 +266,7 @@ The Python MCP `run_script` tool requires Bubblewrap (`sudo apt install bubblewr
 
 - **GUI automation** — GNOME 42 on Wayland blocks all of it
 - **Truly autonomous daemon** — Claude Pro economics require human-in-loop for long runs; daemon mode exists as an optional toggle
-- **Self-correct a bad test spec** — Mission 01 proved this: if the acceptance test is wrong, the pipeline can't fix it (took 2 min of human assist)
+- **Self-correct a bad test spec** — The pre-flight stops before coding if the acceptance command already passes. Incorrect tests that fail on the original tree can still require human correction.
 - **Container isolation** — planned (podman), deferred — not installed on this machine
 - **Remote access** — planned (Tailscale), deferred — not installed on this machine
 

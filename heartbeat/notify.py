@@ -2,8 +2,8 @@
 Desktop notifications for the heartbeat daemon.
 Uses gdbus (GNOME) with notifypy as fallback.
 """
-import subprocess
 import os
+import subprocess
 
 
 def notify(title: str, body: str, urgency: str = "normal") -> None:

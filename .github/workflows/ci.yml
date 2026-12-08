@@ -18,8 +18,49 @@ jobs:
         with:
           python-version: "3.10"
 
-      - name: Install locked dependencies
-        run: pip install -r requirements.lock
+      - name: Install locked and development dependencies
+        run: pip install -r requirements.lock -r requirements-dev.txt
 
       - name: Run offline suite
         run: python test_all_phases.py
+
+      - name: Ruff
+        run: ruff check .
+
+      - name: Mypy
+        run: mypy
+
+      - name: Run offline suite with coverage
+        run: |
+          python -m pytest -q -rs tests/unit \
+            --cov=orchestrator --cov=mcp_server --cov=heartbeat --cov=memory --cov=security \
+            --cov-precision=2 --cov-fail-under=55 \
+            --cov-report=term --cov-report="markdown-append:$GITHUB_STEP_SUMMARY" \
+            --cov-report="json:$RUNNER_TEMP/nazir-coverage.json"
+
+      - name: Require test execution in every MCP, heartbeat and security module
+        run: |
+          python - "$RUNNER_TEMP/nazir-coverage.json" <<'PY'
+          import ast
+          import json
+          import sys
+          from pathlib import Path
+
+          with open(sys.argv[1], encoding="utf-8") as report:
+              measured = json.load(report)["files"]
+
+          uncovered = []
+          for directory in ("mcp_server", "heartbeat", "security"):
+              for path in Path(directory).rglob("*.py"):
+                  statements = ast.parse(path.read_text(encoding="utf-8")).body
+                  if not statements:
+                      continue
+                  file_result = measured.get(path.as_posix())
+                  if not file_result or (
+                      file_result["summary"]["num_statements"] and not file_result["executed_lines"]
+                  ):
+                      uncovered.append(path.as_posix())
+
+          if uncovered:
+              raise SystemExit("No test coverage for:\n" + "\n".join(sorted(uncovered)))
+          PY
