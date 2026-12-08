@@ -86,7 +86,17 @@ Set `NAZIR_TEST_COMMAND` in the pipeline process environment to use a task-speci
 | Tester | subprocess | Runs test suite, feeds failures back to Coder |
 | Reviewer | Claude `-p` | Reviews diff — APPROVED or REVISION_NEEDED |
 
-**Mission 01.** Gemini implemented the feature on its first attempt. The pipeline failed after three iterations. A human fixed the acceptance test to check whether the command had executed, then all seven mission checks passed. [Mission report](docs/mission-01.md)
+**Mission 01.** Gemini implemented `dry_run` on its first attempt, but the acceptance test mistook the echoed command text in the dry-run preview for evidence that the command ran. The pipeline stopped after three iterations. A human changed the test to check for a filesystem side effect.
+
+The replay ran both versions of the acceptance check through the new pre-flight using the archived implementations.
+
+| Acceptance check | Archived implementation | Checks passed | Pre-flight | Coder calls |
+|---|---|---:|---|---:|
+| Reconstructed original | Before `dry_run` (`04cf717`) | 2/7 | Failed | 1 |
+| Reconstructed original | With `dry_run` (`7bf6864`) | 6/7 | Failed | 1 |
+| Corrected check | With `dry_run` (`7bf6864`) | 7/7 | `spec_invalid` | **0** |
+
+The pre-flight rejects an acceptance check that already passes before coding. The corrected check returned `spec_invalid` because the replay started with `dry_run` already implemented, demonstrating the early exit with zero coder calls. Mission 01 exposed a different failure. Its original check also failed on the correct implementation, so pre-flight would have allowed coding to proceed. The iteration cap stopped the original run after three attempts, and a human fixed the assertion. The replay used a coder probe to count invocations without calling a model. [Mission report](docs/mission-01.md#pre-flight-replay)
 
 ---
 

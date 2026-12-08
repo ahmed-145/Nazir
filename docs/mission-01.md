@@ -168,10 +168,12 @@ The coder was a probe that counted invocations without contacting Gemini or edit
 | Reconstructed original | With `dry_run` (`7bf6864`) | 6/7 | 1 | 1 |
 | Committed correction (`0380532`) | With `dry_run` (`7bf6864`) | 7/7 | 0 | 0 |
 
-The corrected check on the implemented revision returned `spec_invalid`. The
-original check failed on both revisions. Pre-flight catches an acceptance
-command that already passes before coding. Mission 01 also shows why acceptance
-checks need to pass on a known-good implementation.
+Pre-flight rejects an acceptance command that already passes before coding.
+The corrected check returned `spec_invalid` with zero coder calls because the
+replay started with `dry_run` already implemented. The original check failed on
+both revisions, so it would have let the coder proceed. The original run hit
+the iteration cap, and a human fixed the assertion. Testing against a known-good
+implementation can expose this kind of false failure.
 
 ## Verdict
 
