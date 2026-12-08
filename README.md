@@ -10,11 +10,11 @@ Routes large file analysis and bulk code generation to Gemini's 1M-context windo
 
 Run `python -c 'from orchestrator.metrics import cost_report, format_report; print(format_report(cost_report("all")))'` in the project environment for this checkout’s totals.
 
-Each successful Gemini call contributes one delegation. **Estimated avoided Claude cost** applies the configured Claude input and output rates to Gemini’s measured token counts. Gemini charges and subscription costs are excluded. Historical databases can include duplicate coder entries and test traffic.
+Each successful Gemini call contributes one delegation. **Estimated avoided Claude cost** assumes Claude would use the same input and output token counts as Gemini and prices those counts at the configured Claude rates. The estimate excludes Gemini charges and subscriptions. Historical databases can include duplicate coder entries and test traffic.
 
 The report groups pipeline results by brain and divides Gemini tokens by combined Gemini and brain tokens for runs with both measurements. Brain input means all reported input, including cached context. For Claude Code, it sums `input_tokens`, `cache_read_input_tokens`, and `cache_creation_input_tokens` after deduplicating assistant blocks by `message.id`. Codex's `input_tokens` already includes cached input. Nazir uses cumulative transcript deltas within completed turns and establishes a new baseline when counters reset. When required snapshots are missing, usage is unavailable and the run is excluded from the ratio. Historical and standalone Gemini calls remain in the overall Gemini total.
 
-On 8 December 2026, the live pipeline completed **one shipment-aggregation task**. Gemini accounted for **80.1% of the tokens in that run**, with 240,881 Gemini tokens and 59,768 Codex tokens. The acceptance test passed after the Gemini edit, and Codex approved the diff. This is a single-run token share. A paired Claude-only run on the same task is required to compare token usage or cost against Claude.
+On 8 December 2026, the live pipeline completed **one shipment-aggregation task**, using 240,881 Gemini tokens and 59,768 Codex tokens. The acceptance test passed after the Gemini edit, and Codex approved the diff. A paired Claude-only run on the same task is required to compare token usage or cost against Claude.
 
 At standard API list prices, the recorded token usage would cost **$0.12153**:
 
@@ -22,6 +22,8 @@ At standard API list prices, the recorded token usage would cost **$0.12153**:
 |---|---:|---:|---:|
 | GPT-6.2 Sol (Codex planning and review) | 44,099 / 15,360 / 309 | $2.00 / $0.10 / $10.00 | $0.09282 |
 | Gemini 3.5 Flash-Lite (Gemini coding) | 56,382 / 181,965 / 2,534 | $0.30 / $0.03 / $2.50 | $0.02871 |
+
+For this one shipment-aggregation task, Gemini accounted for **80.1% of the tokens and 23.6% of the estimated token cost**. Gemini's lower per-token rates explain the gap in this run.
 
 The Gemini output count includes 1,861 thinking tokens. The transcript logged `gemini-2.5-flash`, which Google routes to Gemini 3.5 Flash-Lite at the replacement model's rates. The estimate covers tokens only. Actual charges are unavailable from the run logs, which contain no itemized billing records. [OpenAI pricing](https://developers.openai.com/api/docs/models/gpt-6.2-sol) · [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) · [Gemini routing](https://aistudio.google.com/docs/deprecations#gemini-2.5-flash-deprecated-models)
 
@@ -65,7 +67,7 @@ Gemini handles bulk analysis and code generation. Nazir records the measured tok
 | DesktopCommanderMCP | Terminal, file ops (stdio, AppArmor hardened) |
 | nazir-tools (Python MCP) | 20+ project-specific tools, path-validated |
 | `orchestrator/agents.py` | 4-role subagent pipeline: planner→coder→tester→reviewer |
-| `orchestrator/metrics.py` | SQLite cost engine — tokens and $ per delegation |
+| `orchestrator/metrics.py` | SQLite metrics engine — measured tokens and estimated avoided Claude cost |
 | `dashboard/` | Textual TUI — live token meter, estimated avoided cost, task history |
 | Heartbeat daemon | Detects stalled agent, stashes work, triggers recovery |
 | systemd `--user` services | Persistence across restarts, survives logout |
@@ -261,7 +263,7 @@ Nazir/
 
 Three problems that motivated this:
 
-**1. Claude's context is expensive.** Reading an entire codebase in Claude burns tokens fast. Gemini CLI has a 1M-token context window at a fraction of the cost. Route the heavy reads there, keep Claude for decisions.
+**1. Bulk analysis consumes context.** Gemini CLI handles large reads with its 1M-token context window. The selected brain handles planning and review.
 
 **2. Context amnesia kills long sessions.** Claude forgets mid-task when the context window fills. Nazir's PreCompact/Stop hooks auto-save checkpoints and restore them on next session — structurally solved, not papered over.
 
