@@ -298,7 +298,7 @@ The Python MCP `run_script` tool requires Bubblewrap (`sudo apt install bubblewr
 
 ## License
 
-MIT
+AGPL-3.0 — see [LICENSE](LICENSE).
 
 ---
 
