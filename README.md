@@ -235,7 +235,6 @@ Nazir/
 
   test_all_phases.py    ← Offline suite, live integration, and machine diagnostics
   probe_phase0_5.py     ← Assumption verifier (re-run when upgrading tools)
-  Nazir_PRD_v4.md       ← Product requirements (single source of truth)
 ```
 
 ---
