@@ -56,3 +56,7 @@ dashboard/exports/
 .coverage
 memory/metrics.db-shm
 memory/metrics.db-wal
+
+# PRDs live in the private plan repo
+PRD*.md
+*prd*.md
