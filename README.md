@@ -305,7 +305,7 @@ See [SECURITY.md](SECURITY.md) for supported versions, private reporting and the
 
 ## License
 
-MIT
+AGPL-3.0 — see [LICENSE](LICENSE).
 
 ---
 
