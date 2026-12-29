@@ -1,5 +1,7 @@
 # Nazir
 
+[![CI](https://github.com/ahmed-145/Nazir/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ahmed-145/Nazir/actions/workflows/ci.yml) [![License on main](https://img.shields.io/badge/license%20on%20main-AGPL--3.0-blue)](https://github.com/ahmed-145/Nazir/blob/main/LICENSE) [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](#install-and-verify)
+
 **A Linux-native AI agent platform that uses Claude Code or Codex for planning and review, and Gemini CLI for execution.**
 
 Routes large file analysis and bulk code generation to Gemini's 1M-context window. Nazir measures token usage from both sides of pipeline runs with matching local transcripts.
@@ -77,6 +79,8 @@ Gemini handles bulk analysis and code generation. Nazir records the measured tok
 
 ## Dashboard
 
+![Nazir terminal dashboard in an idle session with no task history or active sessions](docs/dashboard.svg)
+
 The terminal dashboard shows the active task, model token usage, delegation ratio, estimated avoided Claude cost, heartbeat, and recent sessions.
 
 Run: `python3 dashboard/app.py`
@@ -119,7 +123,7 @@ The pre-flight rejects an acceptance check that already passes before coding. Th
 
 ### Install and verify
 
-From the checkout, with Python 3.10+ and Node.js 20+ available:
+Use Python 3.10+ with venv support and Node.js 20+. On Debian or Ubuntu, install the matching venv package if needed (for example, `python3.10-venv` for Python 3.10). Run these commands from the checkout.
 
 ```bash
 python3 -m venv .venv
@@ -275,15 +279,17 @@ Three problems that motivated this:
 
 The Python MCP `run_script` tool requires Bubblewrap (`sudo apt install bubblewrap` on Ubuntu) and permission to create Linux namespaces. It runs system Python with the checkout mounted read-only at `/project`, a private `/tmp`, and no host network. Scripts can read files in the checkout, including local configuration. The MCP pytest tool, pipeline test commands, and model CLIs execute with the permissions of their launching user. Run those on trusted code.
 
-1. `validate_path.py` — PROJECT_ROOT enforcement, symlink-safe resolve
-2. The shell MCP tool permits literal `echo` and argument-free `pwd` or `ls`.
-3. DesktopCommanderMCP can run arbitrary commands. Its dedicated AppArmor profile confines the Node process at the OS level.
-4. Gemini CLI policy TOML — allowlist safe commands, block `curl`/`wget`/`sudo`
-5. `GEMINI_TELEMETRY_ENABLED=false` disables optional telemetry. Gemini still sends prompts and selected context to Google for inference.
-6. `.geminiignore` — prevents MemoryDiscovery quota burn on startup
-7. Heartbeat daemon — kills and restarts a looping agent
-8. Git history — every task = commit, rollback always available
-9. Pre-commit hook — rejects commits containing API key patterns
+See [SECURITY.md](SECURITY.md) for supported versions, private reporting and the limits of these controls. The optional user services run unattended. The Claude launcher skips permission prompts and the Gemini runner uses `--yolo`.
+
+1. `validate_path.py` rejects resolved paths outside the project for callers that use it.
+2. The MCP shell tool runs `echo` with arguments or argument-free `pwd` and `ls` without a shell.
+3. Desktop Commander is confined when launched through `dcm-node` with its AppArmor profile loaded and enforcing.
+4. Gemini command restrictions depend on local policy. This checkout supplies no policy TOML.
+5. The Gemini runner requests optional telemetry off. Prompts and selected context still go to Google.
+6. `.geminiignore` limits discovery. It does not restrict file access.
+7. The heartbeat daemon attempts recovery after stale heartbeats. It cannot detect every loop.
+8. Git recovery stashes tracked edits when possible. Untracked files and external effects are outside its scope.
+9. Secret scanning requires a separately installed hook. Review staged changes for sensitive data.
 
 ---
 

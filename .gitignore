@@ -51,6 +51,7 @@ memory/metrics.db
 
 dashboard/exports/
 *.svg
+!docs/dashboard.svg
 
 # Local coverage and SQLite sidecars
 .coverage
